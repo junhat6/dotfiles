@@ -40,6 +40,7 @@
 | Alt + T | WezTerm | |
 | Alt + U | Orca | |
 | Alt + V | Amical | Voice（音声入力） |
+| Alt + Y | システム設定 | sYstem |
 | Alt + Z | zoom.us | |
 
 初回設定は、その端末で一度だけ `hs.settings` に書き込まれます。初期化済みの端末では、初回設定を更新しても既存の登録は上書きしません。

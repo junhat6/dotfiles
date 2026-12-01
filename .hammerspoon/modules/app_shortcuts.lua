@@ -17,6 +17,7 @@ local DEFAULT_BINDINGS = {
 	{ key = "e", name = "Karabiner-Elements" },
 	{ key = "n", name = "Tailscale" },
 	{ key = "p", name = "1Password" },
+	{ key = "y", name = "System Settings", bundleID = "com.apple.systempreferences" },
 }
 
 -- 初期化済みの端末には DEFAULT_BINDINGS の変更が届かないため、後から増やした既定の割り当てはここにも足す。
@@ -27,6 +28,7 @@ local ADDED_DEFAULTS = {
 	{ id = "2026-11-25-muse", key = "m", name = "Muse", bundleID = "com.meta.endo" },
 	{ id = "2026-11-25-karabiner", key = "e", name = "Karabiner-Elements" },
 	{ id = "2026-11-25-tailscale", key = "n", name = "Tailscale" },
+	{ id = "2026-12-02-system-settings", key = "y", name = "System Settings", bundleID = "com.apple.systempreferences" },
 }
 
 local function trimmedString(value)
