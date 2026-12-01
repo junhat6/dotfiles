@@ -17,7 +17,7 @@ local DEFAULT_BINDINGS = {
 	{ key = "e", name = "Karabiner-Elements" },
 	{ key = "n", name = "Tailscale" },
 	{ key = "p", name = "1Password" },
-	{ key = "y", name = "System Settings", bundleID = "com.apple.systempreferences" },
+	{ key = ",", name = "System Settings", bundleID = "com.apple.systempreferences" },
 }
 
 -- 初期化済みの端末には DEFAULT_BINDINGS の変更が届かないため、後から増やした既定の割り当てはここにも足す。
@@ -28,7 +28,14 @@ local ADDED_DEFAULTS = {
 	{ id = "2026-11-25-muse", key = "m", name = "Muse", bundleID = "com.meta.endo" },
 	{ id = "2026-11-25-karabiner", key = "e", name = "Karabiner-Elements" },
 	{ id = "2026-11-25-tailscale", key = "n", name = "Tailscale" },
-	{ id = "2026-12-02-system-settings", key = "y", name = "System Settings", bundleID = "com.apple.systempreferences" },
+	-- movedFrom: 2026-12-02 に一度 Alt + Y で配った割り当てを、同じアプリのままなら Alt + , へ移す。
+	{
+		id = "2026-12-02-system-settings-comma",
+		key = ",",
+		name = "System Settings",
+		bundleID = "com.apple.systempreferences",
+		movedFrom = "y",
+	},
 }
 
 local function trimmedString(value)
@@ -37,6 +44,21 @@ local function trimmedString(value)
 	end
 	local trimmed = value:match("^%s*(.-)%s*$")
 	return trimmed ~= "" and trimmed or nil
+end
+
+-- 英字に加えて、macOS の「⌘ + , = 設定」に合わせたカンマも割り当てられる。
+local EXTRA_KEYS = { "," }
+
+local function isAssignableKey(key)
+	if key:match("^[a-z]$") then
+		return true
+	end
+	for _, extra in ipairs(EXTRA_KEYS) do
+		if key == extra then
+			return true
+		end
+	end
+	return false
 end
 
 local function sortedKeys(bindings)
@@ -89,7 +111,7 @@ function AppShortcuts:sanitizeBindings(value)
 	local bindings = {}
 	for rawKey, rawBinding in pairs(value) do
 		local key = type(rawKey) == "string" and rawKey:lower() or ""
-		if key:match("^[a-z]$") and not self:isReserved(key) and type(rawBinding) == "table" then
+		if isAssignableKey(key) and not self:isReserved(key) and type(rawBinding) == "table" then
 			local name = trimmedString(rawBinding.name)
 			local bundleID = trimmedString(rawBinding.bundleID)
 			if name or bundleID then
@@ -331,7 +353,7 @@ end
 
 function AppShortcuts:assignKey(appInfo, key, originalKey)
 	key = tostring(key):lower()
-	if not key:match("^[a-z]$") or self:isReserved(key) then
+	if not isAssignableKey(key) or self:isReserved(key) then
 		hs.alert.show("Alt + " .. key:upper() .. " は使用できません")
 		return false
 	end
@@ -376,8 +398,14 @@ function AppShortcuts:showKeyChooser(appInfo, originalKey, onChanged)
 
 	local bindings = self:loadBindings()
 	local choices = {}
+	local candidateKeys = {}
 	for byte = string.byte("a"), string.byte("z") do
-		local key = string.char(byte)
+		table.insert(candidateKeys, string.char(byte))
+	end
+	for _, extra in ipairs(EXTRA_KEYS) do
+		table.insert(candidateKeys, extra)
+	end
+	for _, key in ipairs(candidateKeys) do
 		local reservedReason = self.reservedKeys[key]
 		local existing = bindings[key]
 		local status = "未登録"
@@ -648,13 +676,18 @@ function AppShortcuts:applyAddedDefaultsOnce()
 	for _, addition in ipairs(ADDED_DEFAULTS) do
 		if applied[addition.id] ~= true then
 			local key = addition.key
+			local old = addition.movedFrom and bindings[addition.movedFrom]
+			if old and addition.bundleID and old.bundleID == addition.bundleID then
+				bindings[addition.movedFrom] = nil
+				bindingsChanged = true
+			end
 			local current = bindings[key]
 			if self:isReserved(key) then
 				print("Alt + " .. key:upper() .. " は予約キーのため " .. addition.name .. " を追加しませんでした")
 			elseif current == nil then
 				bindings[key] = {
 					name = addition.name,
-					bundleID = self:resolveInstalledBundleID(addition.name),
+					bundleID = addition.bundleID or self:resolveInstalledBundleID(addition.name),
 					savedAt = os.time(),
 				}
 				bindingsChanged = true

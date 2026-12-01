@@ -27,21 +27,24 @@
 
 | キー | 初回設定のアプリ | 覚え方 |
 | --- | --- | --- |
-| Alt + A | Codex | |
-| Alt + B | DBeaver | |
-| Alt + C | Claude | |
-| Alt + D | Discord | |
-| Alt + F | Finder | |
-| Alt + G | Google Chrome | |
-| Alt + I | Visual Studio Code | |
-| Alt + O | Obsidian | |
-| Alt + P | 1Password | Password |
-| Alt + S | Slack | |
-| Alt + T | WezTerm | |
-| Alt + U | Orca | |
-| Alt + V | Amical | Voice（音声入力） |
-| Alt + Y | システム設定 | sYstem |
-| Alt + Z | zoom.us | |
+| Alt + , | システム設定 | Mac はどのアプリでも **⌘ + ,** で設定が開く。⌘ を Alt に替えると Mac 本体の設定 |
+| Alt + A | Codex | **A**gent（コーディングエージェント） |
+| Alt + C | Claude | **C**laude |
+| Alt + D | Discord | **D**iscord |
+| Alt + E | Karabiner-Elements | Karabiner-**E**lements（K は矢印キーの ↑ で使用中） |
+| Alt + F | Finder | **F**inder |
+| Alt + G | Google Chrome | **G**oogle |
+| Alt + M | Muse | **M**use |
+| Alt + N | Tailscale | **N**etwork（tailnet） |
+| Alt + O | Obsidian | **O**bsidian |
+| Alt + P | 1Password | **P**assword |
+| Alt + S | Slack | **S**lack |
+| Alt + T | WezTerm | **T**erminal |
+| Alt + U | Orca | O は Obsidian が使用中なので、同じ段の U I **O** の端の U |
+| Alt + V | Amical | **V**oice（音声入力） |
+| Alt + Z | zoom.us | **Z**oom |
+
+割り当てられるのは英字 a〜z とカンマです。H/J/K/L は矢印キーに使うため選べません。
 
 初回設定は、その端末で一度だけ `hs.settings` に書き込まれます。初期化済みの端末では、初回設定を更新しても既存の登録は上書きしません。
 
