@@ -148,36 +148,101 @@ assert(relay:handle({mods = "alt", key = "g"}) == "passthrough", "removed apps m
 assert(relay:handle({mods = "alt", key = "t"}) == "handled" and launched[2] == "WezTerm")
 ''')
 
-    def test_secure_input_reports_holder_and_notifies_once(self):
-        self.run_lua('''
+    SECURE_INPUT_HOST = '''
 local enabled, now, alerts, statuses = false, 0, {}, {}
-local finished
+local finished, taskArgs
+local apps = {}
 hs = {
  alert = {show = function(message) table.insert(alerts, message) end},
- application = {applicationForPID = function(pid) assert(pid == 651); return {name = function() return "Discord" end} end},
- task = {new = function(_, callback) return {
+ application = {applicationForPID = function(pid) return apps[pid] end},
+ task = {new = function(path, callback, args) taskArgs = {path, args}; return {
    isRunning = function() return false end,
-   start = function(self) finished = function() callback(0, '| "kCGSSessionSecureInputPID"=651,"other"=1', "") end; return self end,
+   start = function(self) finished = function(out) callback(0, out, "") end; return self end,
  } end},
 }
 local SecureInput = require("modules.secure_input")
-assert(SecureInput.parsePID('"kCGSSessionSecureInputPID"=651') == 651)
-assert(SecureInput.parsePID("nothing") == nil)
 local watcher = SecureInput.new({
  isEnabled = function() return enabled end,
  now = function() return now end,
  onChange = function(status) table.insert(statuses, status) end,
 })
+local function last() return statuses[#statuses] end
+'''
+
+    def test_secure_input_reports_holder_and_notifies_once(self):
+        self.run_lua(self.SECURE_INPUT_HOST + '''
+apps[651] = {name = function() return "Discord" end}
 watcher:check()
 assert(#statuses == 0)
 enabled = true; watcher:check()
-assert(statuses[#statuses].enabled and statuses[#statuses].holderName == nil)
-finished()
-assert(statuses[#statuses].holderName == "Discord" and statuses[#statuses].holderPID == 651)
+assert(last().enabled and last().holderState == "checking")
+-- ioreg's full output (90KB+) never finishes through hs.task, so the shell must filter it.
+assert(taskArgs[1] == "/bin/sh" and taskArgs[2][2]:find("grep", 1, true))
+finished("651\\t/Applications/Discord.app/Contents/MacOS/Discord\\n")
+assert(last().holderName == "Discord" and last().holderPID == 651 and last().holderState == "app")
 now = 10; watcher:check()
 assert(#alerts == 0, "brief password entry must not alert")
 now = 31; watcher:check(); now = 60; watcher:check()
 assert(#alerts == 1 and alerts[1]:find("Discord", 1, true), "a long hold alerts once with the holder")
+assert(alerts[1]:find(SecureInput.EXPLANATION, 1, true), "the alert explains what Secure Input is")
 enabled = false; watcher:check()
-assert(statuses[#statuses].enabled == false and statuses[#statuses].holderName == nil)
+assert(last().enabled == false and last().holderName == nil)
+''')
+
+    def test_secure_input_holder_states_read_as_sentences(self):
+        self.run_lua(self.SECURE_INPUT_HOST + '''
+assert(SecureInput.parseHolder("") == nil)
+local parsed = SecureInput.parseHolder("651\\t\\n")
+assert(parsed.pid == 651 and parsed.command == nil, "an empty command means the process has exited")
+assert(SecureInput.parseHolder("77\\t/usr/libexec/loginwindow\\n").command == "loginwindow")
+
+local function text(status) status.enabled = true; return SecureInput.describe(status) end
+local checking = text({holderState = "checking"})
+assert(checking.holder == "どのアプリかを確認中")
+assert(not checking.advice:find("確認中", 1, true), "advice must not name a placeholder as an app")
+local app = text({holderState = "app", holderName = "Discord", holderPID = 651})
+assert(app.holder == "Discord" and app.advice:find("Discord の入力欄", 1, true))
+local gone = text({holderState = "gone", holderPID = 651})
+assert(gone.holder:find("PID 651", 1, true) and gone.holder:find("終了", 1, true))
+assert(text({holderState = "unknown"}).holder == "どのアプリかは分かりません")
+
+-- A recorded PID whose process exited, and a non-app process found only by ps.
+enabled = true; watcher:check(); finished("651\\t\\n")
+assert(last().holderState == "gone" and last().holderPID == 651)
+now = 40; watcher:check(); finished("77\\t/usr/libexec/loginwindow\\n")
+assert(last().holderState == "app" and last().holderName == "loginwindow")
+now = 80; watcher:check(); finished("")
+assert(last().holderState == "unknown")
+''')
+
+    def test_menubar_shows_holder_name_and_explanation(self):
+        self.run_lua('''
+local title, tooltip
+hs = {
+ settings = {get = function() return {} end, set = function() return true end},
+ hotkey = {bind = function() return {delete = function() end} end},
+ menubar = {new = function() return {setTitle = function(_, t) title = t end, setTooltip = function(_, t) tooltip = t end, setMenu = function() end} end},
+ alert = {show = function() end},
+ application = {frontmostApplication = function() return nil end},
+}
+local SecureInput = require("modules.secure_input")
+local manager = require("modules.app_shortcuts").new({})
+manager.menubar = hs.menubar.new()
+manager:setSecureInputStatus(nil)
+local function menuText()
+ local lines = {}
+ for _, item in ipairs(manager:buildMenubarMenu()) do table.insert(lines, item.title) end
+ return table.concat(lines, "\\n")
+end
+assert(not menuText():find("セキュア入力", 1, true))
+manager:setSecureInputStatus({enabled = true, since = 0, holderState = "checking"})
+local checking = menuText()
+assert(checking:find("どのアプリかを確認中", 1, true) and not checking:find("確認中 の", 1, true))
+assert(checking:find(SecureInput.EXPLANATION, 1, true) and tooltip:find(SecureInput.EXPLANATION, 1, true))
+manager:setSecureInputStatus({enabled = true, since = 0, holderState = "app", holderName = "Discord", holderPID = 651})
+local named = menuText()
+assert(named:find(": Discord", 1, true) and named:find("Discord の入力欄から離れて", 1, true))
+assert(not named:find("確認中", 1, true) and title == "⌨︎⚠︎")
+manager:setSecureInputStatus({enabled = false})
+assert(title == "⌨︎" and not menuText():find("セキュア入力", 1, true))
 ''')

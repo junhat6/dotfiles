@@ -1,4 +1,5 @@
 local AppShortcuts = {}
+local SecureInput = require("modules.secure_input")
 AppShortcuts.__index = AppShortcuts
 
 local DEFAULT_BINDINGS = {
@@ -619,16 +620,17 @@ end
 local MENUBAR_TITLE = "⌨︎"
 local MENUBAR_TITLE_SECURE = "⌨︎⚠︎"
 
--- status は secure_input.lua の status()。Secure Input 中はメニューバーの印と先頭の項目で知らせる。
+-- status は secure_input.lua の status()。セキュア入力中はメニューバーの印と先頭の項目で知らせる。
+-- 文言は SecureInput.describe() にまとめ、通知と同じ言い方にする。
 function AppShortcuts:setSecureInputStatus(status)
 	self.secureInputStatus = status
 	if not self.menubar then
 		return
 	end
 	if status and status.enabled then
-		local holder = status.holderName or (status.holderPID and ("PID " .. status.holderPID)) or "確認中"
+		local text = SecureInput.describe(status)
 		self.menubar:setTitle(MENUBAR_TITLE_SECURE)
-		self.menubar:setTooltip("Secure Input 中: " .. holder)
+		self.menubar:setTooltip("セキュア入力（Secure Input）が有効: " .. text.holder .. "\n" .. SecureInput.EXPLANATION)
 	else
 		self.menubar:setTitle(MENUBAR_TITLE)
 		self.menubar:setTooltip("Hammerspoonアプリショートカット")
@@ -640,12 +642,13 @@ function AppShortcuts:secureInputMenuItems()
 	if not (status and status.enabled) then
 		return {}
 	end
-	local holder = status.holderName or (status.holderPID and ("PID " .. status.holderPID)) or "確認中"
+	local text = SecureInput.describe(status)
 	local since = status.since and os.date("%H:%M", status.since) or "?"
 	return {
-		{ title = "⚠︎ Secure Input 中: " .. holder .. "（" .. since .. " から）", disabled = true },
-		{ title = "Alt + キーは Karabiner 経由で動きます。", disabled = true },
-		{ title = "ほかが効かないときは " .. holder .. " の入力欄から離れる", disabled = true },
+		{ title = "⚠︎ セキュア入力（Secure Input）が有効（" .. since .. " から）: " .. text.holder, disabled = true },
+		{ title = "　" .. SecureInput.EXPLANATION, disabled = true },
+		{ title = "　Alt + キーは Karabiner 経由で動きます", disabled = true },
+		{ title = "　" .. text.advice, disabled = true },
 		{ title = "-" },
 	}
 end

@@ -54,14 +54,14 @@
 
 ## Secure Input 中も Alt 系を動かす仕組み
 
-別のアプリが **Secure Input（セキュア入力）** を握っているあいだ、macOS は修飾キーが **Option だけ・Option + Shift だけ**のホットキーを Hammerspoon に届けません。そのときは Alt + G を押しても Chrome が開かず、素の Option + G（©）が入力されます。パスワード欄の入力中は誰でも起こりますが、Discord などはパスワード欄のあとも Secure Input を放さないことがあり、長く続きます。Ctrl や Cmd を含む組み合わせ（Alt + Ctrl など）は影響を受けません。
+**Secure Input（セキュア入力）** は、パスワード入力などを守るため、他のアプリがキーを読めなくなる macOS の仕組みです。別のアプリがこれを握っているあいだ、macOS は修飾キーが **Option だけ・Option + Shift だけ**のホットキーを Hammerspoon に届けません。そのときは Alt + G を押しても Chrome が開かず、素の Option + G（©）が入力されます。パスワード欄の入力中は誰でも起こりますが、Discord などはパスワード欄のあとも Secure Input を放さないことがあり、長く続きます。Ctrl や Cmd を含む組み合わせ（Alt + Ctrl など）は影響を受けません。
 
 | 層 | 役割 |
 | --- | --- |
 | Karabiner-Elements | Secure Input より下の層でキーを受ける。Alt + 英字（H/J/K/L 以外）・数字・`,` と、Hammerspoon の Alt + Shift 系を `hammerspoon://optionkey?mods=…&key=…` に中継する（一覧は [Karabiner の README](../.config/karabiner/README.md#hammerspoon-への中継)） |
 | [option_relay.lua](modules/option_relay.lua) | URL を受け、同じキーの hs.hotkey と同じ処理を呼ぶ。割り当てのないキーは本来の文字（Option + E のアクセントなど）を入力し直す |
 | hs.hotkey | Karabiner が止まっているときの受け口。Karabiner が動いていればキーは Karabiner が消費するので、二重には動かない |
-| [secure_input.lua](modules/secure_input.lua) | Secure Input の有無と握っているアプリを 2 秒ごとに確かめる。有効な間はメニューバーが `⌨︎⚠︎` になり、メニュー先頭にアプリ名を出す。30 秒続いたら一度だけ通知する |
+| [secure_input.lua](modules/secure_input.lua) | Secure Input の有無と握っているアプリを 2 秒ごとに確かめる。有効な間はメニューバーが `⌨︎⚠︎` になり、メニュー先頭に「何の仕組みか」の 1 行説明とアプリ名を出す。調べている間は「どのアプリかを確認中」、記録上のプロセスが終了済みなら「不明なアプリ（記録上の PID … はすでに終了）」と出す。30 秒続いたら一度だけ通知する |
 
 - **Alt + Shift 系や Alt + 英字を新しく足すときは**、`.config/karabiner/karabiner.json` の中継ルールにも足し、Karabiner の再生成手順を実行します。足し忘れはテスト（`test_karabiner_map.py`）が検知します。
 - Hammerspoon が止まっていても、中継の URL を開くと Hammerspoon が起動します。起動直後の 1 回は取りこぼすので、もう一度押してください。
