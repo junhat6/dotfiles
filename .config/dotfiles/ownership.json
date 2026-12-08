@@ -53,6 +53,8 @@
     ".hammerspoon/modules/command_palette.lua",
     ".hammerspoon/modules/github_repos.lua",
     ".hammerspoon/modules/hold_to_quit.lua",
+    ".hammerspoon/modules/option_relay.lua",
+    ".hammerspoon/modules/secure_input.lua",
     ".local/bin/dotfiles",
     ".local/bin/git-pull-summary",
     ".local/bin/tailscale",

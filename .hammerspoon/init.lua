@@ -36,6 +36,11 @@ configWatcher:start()
 local hotkeyCatalog = {}
 local registeredHotkeys = {}
 
+-- Secure Input 中は Option だけ・Option + Shift だけのホットキーが届かないため、
+-- 同じ処理を Karabiner からの hammerspoon://optionkey でも呼べるようにする（modules/option_relay.lua）。
+local OptionRelay = require("modules.option_relay")
+local optionRelay = OptionRelay.new():start()
+
 local modifierAliases = {
 	cmd = "cmd",
 	command = "cmd",
@@ -113,6 +118,7 @@ local function bindWithHelp(mods, key, category, description, action, options)
 		error("Hotkey registration failed: " .. formatHotkey(mods, key))
 	end
 	registeredHotkeys[identifier] = true
+	optionRelay:register(mods, key, action, "init")
 	addHelpEntry(mods, key, category, description, action, options)
 end
 
@@ -1176,6 +1182,7 @@ local appShortcutManager = AppShortcuts.new({
 		l = "矢印キー（→）",
 	},
 	showHelp = showHotkeyHelp,
+	optionRelay = optionRelay,
 })
 
 local DesktopCleanup = require("modules.desktop_cleanup")
@@ -1217,10 +1224,18 @@ end, { searchTerms = { "アプリ登録", "ウィンドウ", "URL", "管理" } }
 
 appShortcutManager:start()
 
+local SecureInput = require("modules.secure_input")
+local secureInput = SecureInput.new({
+	onChange = function(status)
+		appShortcutManager:setSecureInputStatus(status)
+	end,
+}):start()
+
 -- 最後まで読み込めたときだけ出す。出なければ途中でエラーが起きている。
 hs.alert.show("Hammerspoon 設定を読み込みました")
 
 hs.shutdownCallback = function()
+	secureInput:stop()
 	stopCapsomniaCheck()
 	holdToQuit:stop()
 	desktopCleanupHold:stop()

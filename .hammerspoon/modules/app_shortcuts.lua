@@ -89,6 +89,9 @@ function AppShortcuts.new(options)
 	self.addedDefaultsKey = options.addedDefaultsKey or "appShortcutAddedDefaultsV1"
 	self.reservedKeys = options.reservedKeys or {}
 	self.showHelp = options.showHelp
+	-- Secure Input 中も Karabiner から同じ処理を呼べるよう、登録内容を中継にも渡す。
+	self.optionRelay = options.optionRelay
+	self.secureInputStatus = nil
 	self.paletteCallback = nil
 	self.activeHotkeys = {}
 	self.keyChooser = nil
@@ -239,18 +242,26 @@ function AppShortcuts:rebuildHotkeys()
 		end)
 	end
 	self.activeHotkeys = {}
+	if self.optionRelay then
+		self.optionRelay:unregisterOwner("app_shortcuts")
+	end
 
 	local bindings = self:loadBindings()
 	for _, key in ipairs(sortedKeys(bindings)) do
 		local keyForCallback = key
 		local bindingForCallback = copyBinding(bindings[key])
-		local succeeded, hotkey = pcall(hs.hotkey.bind, { "alt" }, keyForCallback, function()
+		local action = function()
 			self:launch(bindingForCallback)
-		end)
+		end
+		local succeeded, hotkey = pcall(hs.hotkey.bind, { "alt" }, keyForCallback, action)
 		if succeeded and hotkey then
 			table.insert(self.activeHotkeys, hotkey)
 		else
 			print("Alt + " .. keyForCallback:upper() .. " の登録に失敗しました")
+		end
+		-- hs.hotkey の登録に失敗しても、Karabiner からの中継では開けるようにする。
+		if self.optionRelay then
+			self.optionRelay:register({ "alt" }, keyForCallback, action, "app_shortcuts")
 		end
 	end
 end
@@ -605,9 +616,44 @@ function AppShortcuts:setPaletteCallback(callback)
 	self.paletteCallback = callback
 end
 
+local MENUBAR_TITLE = "⌨︎"
+local MENUBAR_TITLE_SECURE = "⌨︎⚠︎"
+
+-- status は secure_input.lua の status()。Secure Input 中はメニューバーの印と先頭の項目で知らせる。
+function AppShortcuts:setSecureInputStatus(status)
+	self.secureInputStatus = status
+	if not self.menubar then
+		return
+	end
+	if status and status.enabled then
+		local holder = status.holderName or (status.holderPID and ("PID " .. status.holderPID)) or "確認中"
+		self.menubar:setTitle(MENUBAR_TITLE_SECURE)
+		self.menubar:setTooltip("Secure Input 中: " .. holder)
+	else
+		self.menubar:setTitle(MENUBAR_TITLE)
+		self.menubar:setTooltip("Hammerspoonアプリショートカット")
+	end
+end
+
+function AppShortcuts:secureInputMenuItems()
+	local status = self.secureInputStatus
+	if not (status and status.enabled) then
+		return {}
+	end
+	local holder = status.holderName or (status.holderPID and ("PID " .. status.holderPID)) or "確認中"
+	local since = status.since and os.date("%H:%M", status.since) or "?"
+	return {
+		{ title = "⚠︎ Secure Input 中: " .. holder .. "（" .. since .. " から）", disabled = true },
+		{ title = "Alt + キーは Karabiner 経由で動きます。", disabled = true },
+		{ title = "ほかが効かないときは " .. holder .. " の入力欄から離れる", disabled = true },
+		{ title = "-" },
+	}
+end
+
 function AppShortcuts:buildMenubarMenu()
 	local currentApp = self:captureFrontmostApp()
-	local menu = {
+	local menu = self:secureInputMenuItems()
+	for _, item in ipairs({
 		{
 			title = currentApp and ("現在のアプリを登録… (" .. self:bindingLabel(currentApp) .. ")")
 				or "現在のアプリを登録…",
@@ -629,7 +675,9 @@ function AppShortcuts:buildMenubarMenu()
 			end,
 		},
 		{ title = "-" },
-	}
+	}) do
+		table.insert(menu, item)
+	end
 
 	for _, binding in ipairs(self:list()) do
 		local bindingForCallback = copyBinding(binding)
@@ -724,8 +772,7 @@ function AppShortcuts:start()
 	end
 	self:rebuildHotkeys()
 	self.menubar = hs.menubar.new()
-	self.menubar:setTitle("⌨︎")
-	self.menubar:setTooltip("Hammerspoonアプリショートカット")
+	self:setSecureInputStatus(self.secureInputStatus)
 	self.menubar:setMenu(function()
 		return self:buildMenubarMenu()
 	end)

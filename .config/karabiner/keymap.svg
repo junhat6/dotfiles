@@ -6,6 +6,7 @@
 <text x="32" y="49" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="30" font-weight="600" fill="#17233b" text-anchor="start">MacBook US配列 · 現在のKarabiner割り当て</text>
 <text x="32" y="82" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="17" font-weight="400" fill="#51627a" text-anchor="start">選択プロファイル：Default profile  ｜  印字は上、割り当ては下</text>
 <text x="32" y="118" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400" fill="#51627a" text-anchor="start">青：変更・兼用キー    オレンジ：Delete    グレー：変更なし／無効</text>
+<text x="32" y="144" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400" fill="#51627a" text-anchor="start">Option（＋Shift）＋英字・数字・記号の一部 → Hammerspoonへ中継（Secure Input中も有効。一覧はREADME）</text>
 <rect x="27" y="283" width="1146" height="360" rx="16" fill="#dce2e9"/>
 <g data-key="escape"><rect x="40.50" y="294.00" width="106.50" height="50" rx="6" fill="#263244"/>
 <text x="93.75" y="325.0" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="16" font-weight="500" fill="#f4f7fc" text-anchor="middle">esc</text>
@@ -294,5 +295,5 @@
 <text x="952" y="772" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="20" font-weight="600" fill="#17233b" text-anchor="start">右Option</text>
 <text x="952" y="800" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="16" font-weight="400" fill="#17233b" text-anchor="start">通常のOption</text>
 <text x="32" y="867" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="15" font-weight="400" fill="#51627a" text-anchor="start">兼用キーの「併用」＝別のキーと組み合わせる操作。図はKarabinerの割り当てのみ（macOS・アプリ側の設定は含まない）。</text>
-<text x="1168" y="889" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="12" font-weight="400" fill="#51627a" text-anchor="end">config SHA-256: 6c9093894baa</text>
+<text x="1168" y="889" font-family="-apple-system, BlinkMacSystemFont, Helvetica, Arial, Noto Sans CJK JP, sans-serif" font-size="12" font-weight="400" fill="#51627a" text-anchor="end">config SHA-256: 84a806457c3d</text>
 </svg>

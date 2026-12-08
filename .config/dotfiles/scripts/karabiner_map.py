@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import re
 import sys
 from xml.sax.saxutils import escape
 
@@ -20,6 +21,60 @@ NAMES = {
     'delete_forward': '前方削除', 'japanese_eisuu': '英数', 'japanese_kana': 'かな',
     'vk_none': '無効', 'left_arrow': '←', 'down_arrow': '↓', 'up_arrow': '↑', 'right_arrow': '→',
 }
+
+
+# Option-only and Option+Shift-only Carbon hotkeys stop firing while another app
+# holds Secure Input. Karabiner forwards exactly those chords to Hammerspoon over
+# this URL; any other shell command stays unsupported so the diagram never hides it.
+RELAY = re.compile(r"^/usr/bin/open -g 'hammerspoon://optionkey\?mods=(alt|alt\+shift)&key=([a-z0-9]|comma|period)'$")
+RELAY_MODIFIERS = {'alt': ['option'], 'alt+shift': ['option', 'shift']}
+RELAY_KEYS = set('abcdefghijklmnopqrstuvwxyz0123456789') | {'comma', 'period'}
+
+
+def relay(manipulator):
+    """Return the Hammerspoon relay a manipulator performs, or None for key output."""
+    events = manipulator.get('to', [])
+    if not any('shell_command' in event for event in events):
+        return None
+    require_fields(manipulator, {'type', 'from', 'to', 'description'}, 'relay manipulator')
+    if len(events) != 1 or set(events[0]) != {'shell_command'} or manipulator['type'] != 'basic':
+        raise ValueError('keymap renderer supports one Hammerspoon relay command per manipulator')
+    match = RELAY.match(events[0]['shell_command'])
+    if not match:
+        raise ValueError('unsupported shell_command; only /usr/bin/open Hammerspoon optionkey relays are rendered')
+    origin = manipulator['from']
+    require_fields(origin, {'key_code', 'modifiers'}, 'relay from')
+    mods = origin.get('modifiers', {})
+    require_fields(mods, {'mandatory', 'optional'}, 'relay modifiers')
+    code = origin['key_code']
+    target_mods, target_key = match.groups()
+    if code not in RELAY_KEYS or code != target_key:
+        raise ValueError('relay key must match its URL: ' + str(code))
+    if [canonical(m) for m in mods.get('mandatory', [])] != RELAY_MODIFIERS[target_mods]:
+        raise ValueError('relay modifiers must match its URL: ' + code)
+    if mods.get('optional', []) != ['caps_lock']:
+        raise ValueError('extend the renderer for relays with other optional modifiers')
+    return {'code': code, 'mods': target_mods}
+
+
+def relays(config):
+    profile = next(p for p in config['profiles'] if p.get('selected'))
+    found = [r for rule in profile.get('complex_modifications', {}).get('rules', [])
+             for m in rule['manipulators'] for r in [relay(m)] if r]
+    seen = set()
+    for item in found:
+        identity = (item['mods'], item['code'])
+        if identity in seen:
+            raise ValueError('duplicate Hammerspoon relay: ' + '+'.join(identity))
+        seen.add(identity)
+    return found
+
+
+def relay_keys(found, mods):
+    order = 'abcdefghijklmnopqrstuvwxyz0123456789'
+    keys = sorted((r['code'] for r in found if r['mods'] == mods),
+                  key=lambda c: (c in {'comma', 'period'}, order.find(c), c))
+    return '・'.join({'comma': ',', 'period': '.'}.get(k, k.upper()) for k in keys)
 
 
 def canonical(name):
@@ -107,6 +162,8 @@ def model(config):
     singles, chords = {}, []
     for rule in profile.get('complex_modifications', {}).get('rules', []):
         for manipulator in rule['manipulators']:
+            if relay(manipulator):
+                continue
             require_fields(manipulator, {'type', 'from', 'to', 'to_if_alone', 'parameters', 'description'}, 'manipulator')
             if manipulator['type'] != 'basic':
                 raise ValueError('extend the renderer for non-basic manipulators')
@@ -142,6 +199,10 @@ def model(config):
         raise ValueError('a mapped key is missing from the MacBook US layout; extend layout()')
     if set(singles) & {c['code'] for c in chords}:
         raise ValueError('extend the renderer for overlapping single-key and chord rules')
+    for item in relays(config):
+        mandatory = RELAY_MODIFIERS[item['mods']]
+        if any(c['code'] == item['code'] and c['mandatory'] == mandatory for c in chords):
+            raise ValueError('a key cannot be both a chord and a Hammerspoon relay: ' + item['code'])
     bindings = {}
     for key in keys:
         code = key['code']
@@ -183,7 +244,7 @@ def destination(chord, compact=False):
     return ' + '.join([short(m) for m in mods] + [short(chord['to'])])
 
 
-def render_svg(profile, keys, bindings, chords, digest):
+def render_svg(profile, keys, bindings, chords, digest, found=()):
     parts = ['<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" role="img" aria-labelledby="title desc" fill="none" stroke-linecap="round" stroke-linejoin="round">',
              '<title id="title">MacBook US配列：Karabinerの現在の割り当て</title>',
              '<desc id="desc">' + escape('。'.join(name(k) + ': ' + ' / '.join(when + ' ' + name(to) for when, to in actions) for k, actions in bindings.items())) + '</desc>',
@@ -196,6 +257,8 @@ def render_svg(profile, keys, bindings, chords, digest):
     text(32, 49, 'MacBook US配列 · 現在のKarabiner割り当て', 30, weight=600)
     text(32, 82, '選択プロファイル：' + profile + '  ｜  印字は上、割り当ては下', 17, '#51627a')
     text(32, 118, '青：変更・兼用キー    オレンジ：Delete    グレー：変更なし／無効', 16, '#51627a')
+    if found:
+        text(32, 144, 'Option（＋Shift）＋英字・数字・記号の一部 → Hammerspoonへ中継（Secure Input中も有効。一覧はREADME）', 15, '#51627a')
     unit, left, top, pitch = 75, 37.5, 294, 58
     positions = {k['code']: k for k in keys}
     parts.append('<rect x="27" y="283" width="1146" height="360" rx="16" fill="#dce2e9"/>')
@@ -266,7 +329,7 @@ def render_svg(profile, keys, bindings, chords, digest):
     return '\n'.join(parts) + '\n'
 
 
-def render_readme(profile, bindings, chords, digest):
+def render_readme(profile, bindings, chords, digest, found=()):
     lines = ['<!-- Generated by .config/dotfiles/scripts/karabiner_map.py. Do not edit. -->',
              '# MacBook US配列の現在の割り当て', '',
              '![MacBook US配列のキー割り当てと注釈](keymap.svg)', '',
@@ -286,7 +349,16 @@ def render_readme(profile, bindings, chords, digest):
         lines.append('| ' + origin + ' | ' + destination(chord) + ' | ' + extra + ' |')
     if not chords:
         lines.append('| なし | — | — |')
-    lines += ['', '組み合わせの修飾キーは機能名です。物理キーの印字とは異なる場合があるため、上の表と合わせて確認してください。許可されていない追加の修飾キーを押した場合は、その組み合わせルールが適用されません。', '',
+    lines += ['', '組み合わせの修飾キーは機能名です。物理キーの印字とは異なる場合があるため、上の表と合わせて確認してください。許可されていない追加の修飾キーを押した場合は、その組み合わせルールが適用されません。', '']
+    if found:
+        lines += ['## Hammerspoon への中継', '',
+                  '| 入力 | キー | 動作 |', '| --- | --- | --- |']
+        for mods, label in (('alt', 'Option'), ('alt+shift', 'Option + Shift')):
+            keys = relay_keys(found, mods)
+            if keys:
+                lines.append('| ' + label + ' | ' + keys + ' | `open -g hammerspoon://optionkey?mods=' + mods + '&key=…` |')
+        lines += ['', '別のアプリが Secure Input（セキュア入力）を握っているあいだ、macOS は Option だけ・Option + Shift だけのホットキーを Hammerspoon に届けず、© などの文字が入力されます。Karabiner はその下の層でキーを受けるので、これらのキーは Karabiner が Hammerspoon へ URL で中継します。Hammerspoon 側で割り当てのないキーは、本来の文字を入力し直します。中継するキーは [Hammerspoon の README](../../.hammerspoon/README.md) の割り当てと合わせ、テストで突き合わせます。', '']
+    lines += [
               '図や表に変更がないキーは、Karabinerでは再割り当てしていません。Fn／地球儀キーの単押し、メディアキー、macOSやアプリのショートカットは、それぞれの設定に従います。', '',
               '行頭・行末移動、単語移動、WezTermのLEADERは [Vim以外の文字編集](../dotfiles/README.md#vim以外の文字編集) を参照してください。Shiftを加えた選択操作は一般的な文章入力欄向けです。ターミナルの選択・編集はシェルやTUIアプリのキーバインドに従います。', '',
               '## 更新方法（人・AIエージェント共通）', '',
@@ -305,7 +377,8 @@ def render_readme(profile, bindings, chords, digest):
 def generate(source):
     profile, keys, bindings, chords = model(json.loads(source))
     digest = hashlib.sha256(source).hexdigest()
-    return dict(zip(OUTPUTS, [render_svg(profile, keys, bindings, chords, digest), render_readme(profile, bindings, chords, digest)]))
+    found = relays(json.loads(source))
+    return dict(zip(OUTPUTS, [render_svg(profile, keys, bindings, chords, digest, found), render_readme(profile, bindings, chords, digest, found)]))
 
 
 def main():

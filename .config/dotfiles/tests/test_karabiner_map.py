@@ -137,6 +137,60 @@ class KarabinerMap(unittest.TestCase):
         self.assertIn('Option + ←（単語←）', outputs[MAP.OUTPUTS[1]])
         ET.fromstring(outputs[MAP.OUTPUTS[0]])
 
+    def relay_rule(self, key, mods='alt', command=None):
+        mandatory = ['option'] if mods == 'alt' else ['option', 'shift']
+        command = command or "/usr/bin/open -g 'hammerspoon://optionkey?mods=%s&key=%s'" % (mods, key)
+        return {'type': 'basic', 'from': {'key_code': key, 'modifiers': {'mandatory': mandatory, 'optional': ['caps_lock']}},
+                'to': [{'shell_command': command}]}
+
+    def test_hammerspoon_relay_is_listed_not_hidden(self):
+        rules = self.config['profiles'][0]['complex_modifications']['rules']
+        rules.append({'manipulators': [self.relay_rule('g'), self.relay_rule('comma'), self.relay_rule('period', 'alt+shift')]})
+        outputs = MAP.generate(json.dumps(self.config).encode())
+        readme = outputs[MAP.OUTPUTS[1]]
+        self.assertIn('| Option | G・, |', readme)
+        self.assertIn('| Option + Shift | . |', readme)
+        self.assertIn('Hammerspoonへ中継', outputs[MAP.OUTPUTS[0]])
+        ET.fromstring(outputs[MAP.OUTPUTS[0]])
+        # Relays are not key chords, so the diagram's chord list stays unchanged.
+        self.assertEqual(len(MAP.model(self.config)[3]), 4)
+
+    def test_other_shell_commands_are_rejected(self):
+        rules = self.config['profiles'][0]['complex_modifications']['rules']
+        for rule in [self.relay_rule('g', command="open -a 'Google Chrome'"),
+                     self.relay_rule('g', command="/usr/bin/open -g 'hammerspoon://optionkey?mods=alt&key=f'"),
+                     dict(self.relay_rule('g'), to=[{'shell_command': "/usr/bin/open -g 'hammerspoon://optionkey?mods=alt&key=g'"}, {'key_code': 'g'}])]:
+            rules[1:] = [{'manipulators': [rule]}]
+            with self.assertRaises(ValueError):
+                MAP.generate(json.dumps(self.config).encode())
+
+    def test_relay_cannot_shadow_a_chord(self):
+        rules = self.config['profiles'][0]['complex_modifications']['rules']
+        rules.append({'manipulators': [self.relay_rule('h')]})
+        with self.assertRaisesRegex(ValueError, 'both a chord and a Hammerspoon relay'):
+            MAP.model(self.config)
+
+    def test_relay_covers_every_option_only_hammerspoon_hotkey(self):
+        # Secure Input blocks Option-only and Option+Shift-only Carbon hotkeys, so
+        # every such Hammerspoon key must reach it through Karabiner instead.
+        import re
+        config = json.loads((ROOT / '.config/karabiner/karabiner.json').read_text())
+        actual = {(r['mods'], {'comma': ',', 'period': '.'}.get(r['code'], r['code'])) for r in MAP.relays(config)}
+        init = (ROOT / '.hammerspoon/init.lua').read_text()
+        expected = set()
+        for shift, key in re.findall(r'bindWithHelp\(\{ "alt"(, "shift")? \}, "([^"]+)"', init):
+            expected.add(('alt+shift' if shift else 'alt', key.lower()))
+        for shift in re.findall(r'bindWithHelp\(\{ "alt"(, "shift")? \}, slotKey', init):
+            expected |= {('alt+shift' if shift else 'alt', str(n)) for n in range(1, 10)}
+        # App shortcuts are assigned per machine, so relay every assignable key.
+        reserved = {line.split('=')[0].strip() for line in re.search(r'reservedKeys = \{(.*?)\n\t\}', init, re.S).group(1).splitlines() if '=' in line}
+        self.assertEqual(reserved, set('hjkl'))
+        apps = (ROOT / '.hammerspoon/modules/app_shortcuts.lua').read_text()
+        extra = re.search(r'local EXTRA_KEYS = \{ (.*?) \}', apps).group(1)
+        assignable = (set('abcdefghijklmnopqrstuvwxyz') - reserved) | set(re.findall(r'"(.)"', extra))
+        expected |= {('alt', key) for key in assignable}
+        self.assertEqual(actual, expected)
+
     def test_xml_escaping_and_reproducibility(self):
         self.config['profiles'][0]['name'] = '<test> & "profile"'
         source = json.dumps(self.config).encode()

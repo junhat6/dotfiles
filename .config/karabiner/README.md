@@ -9,7 +9,7 @@
 
 **選択プロファイル：** Default profile
 
-**設定のSHA-256：** `6c9093894baa346669378bebedeba73f8e0b0e016bcb66dac38ce14c4bbdfb7a`
+**設定のSHA-256：** `84a806457c3dfca1bb07af24c707cc5a13521f7b0285bc65e72035fa2d5494b5`
 
 ## 変更しているキー
 
@@ -36,6 +36,15 @@
 | Option + Control + L | Option + →（単語→） | Caps Lock、Shift |
 
 組み合わせの修飾キーは機能名です。物理キーの印字とは異なる場合があるため、上の表と合わせて確認してください。許可されていない追加の修飾キーを押した場合は、その組み合わせルールが適用されません。
+
+## Hammerspoon への中継
+
+| 入力 | キー | 動作 |
+| --- | --- | --- |
+| Option | A・B・C・D・E・F・G・I・M・N・O・P・Q・R・S・T・U・V・W・X・Y・Z・1・2・3・4・5・6・7・8・9・, | `open -g hammerspoon://optionkey?mods=alt&key=…` |
+| Option + Shift | G・H・L・P・W・1・2・3・4・5・6・7・8・9・,・. | `open -g hammerspoon://optionkey?mods=alt+shift&key=…` |
+
+別のアプリが Secure Input（セキュア入力）を握っているあいだ、macOS は Option だけ・Option + Shift だけのホットキーを Hammerspoon に届けず、© などの文字が入力されます。Karabiner はその下の層でキーを受けるので、これらのキーは Karabiner が Hammerspoon へ URL で中継します。Hammerspoon 側で割り当てのないキーは、本来の文字を入力し直します。中継するキーは [Hammerspoon の README](../../.hammerspoon/README.md) の割り当てと合わせ、テストで突き合わせます。
 
 図や表に変更がないキーは、Karabinerでは再割り当てしていません。Fn／地球儀キーの単押し、メディアキー、macOSやアプリのショートカットは、それぞれの設定に従います。
 
