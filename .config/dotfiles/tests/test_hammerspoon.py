@@ -207,8 +207,11 @@ assert(gone.holder:find("PID 651", 1, true) and gone.holder:find("終了", 1, tr
 assert(text({holderState = "unknown"}).holder == "どのアプリかは分かりません")
 
 -- A recorded PID whose process exited, and a non-app process found only by ps.
+local exitedLookups = 0
+apps = setmetatable({}, {__index = function(_, pid) if pid == 651 then exitedLookups = exitedLookups + 1 end end})
 enabled = true; watcher:check(); finished("651\\t\\n")
 assert(last().holderState == "gone" and last().holderPID == 651)
+assert(exitedLookups == 0, "an exited PID must not be looked up (LuaSkin logs an ERROR each time)")
 now = 40; watcher:check(); finished("77\\t/usr/libexec/loginwindow\\n")
 assert(last().holderState == "app" and last().holderName == "loginwindow")
 now = 80; watcher:check(); finished("")

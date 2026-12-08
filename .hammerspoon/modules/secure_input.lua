@@ -100,7 +100,11 @@ function SecureInput:setHolder(parsed)
 	local holder, state = nil, "unknown"
 	if parsed and parsed.pid then
 		local name = nil
-		local succeeded, application = pcall(hs.application.applicationForPID, parsed.pid)
+		-- 終了済みの PID を引くと LuaSkin がコンソールに ERROR を出すので、残っているときだけ引く。
+		local succeeded, application = false, nil
+		if parsed.command then
+			succeeded, application = pcall(hs.application.applicationForPID, parsed.pid)
+		end
 		if succeeded and application then
 			local nameSucceeded, appName = pcall(function()
 				return application:name()
