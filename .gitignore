@@ -141,6 +141,7 @@
 
 !/.config/dotfiles/finder-sidebar.json
 !/.hammerspoon/modules/desktop_cleanup.lua
+!/.hammerspoon/modules/external_display.lua
 
 !/.config/dotfiles/AGENTS.md
 

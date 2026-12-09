@@ -249,3 +249,180 @@ assert(not named:find("確認中", 1, true) and title == "⌨︎⚠︎")
 manager:setSecureInputStatus({enabled = false})
 assert(title == "⌨︎" and not menuText():find("セキュア入力", 1, true))
 ''')
+
+
+@unittest.skipUnless(LUA, 'Lua runtime is not installed')
+class ExternalDisplayPresentation(unittest.TestCase):
+    """Presentation mode must only touch the external screen and undo what it changed."""
+
+    HOST = '''
+package.path = %r .. "/?.lua;" .. package.path
+local stored, alerts, canvases, caffeinate, opened, menubars = {}, {}, {}, {}, {}, {}
+local profiler, watcherFn = "{single}", nil
+local function newScreen(id, name, x, w, h)
+ local s = {sid = id, label = name, f = {x = x, y = 0, w = w, h = h}}
+ function s:id() return self.sid end
+ function s:name() return self.label end
+ function s:getUUID() return "uuid-" .. self.sid end
+ function s:fullFrame() return self.f end
+ function s:frame() return self.f end
+ function s:toUnitRect(r) local f = self.f; return {x = (r.x - f.x) / f.w, y = (r.y - f.y) / f.h, w = r.w / f.w, h = r.h / f.h} end
+ function s:fromUnitRect(u) local f = self.f; return {x = f.x + u.x * f.w, y = f.y + u.y * f.h, w = u.w * f.w, h = u.h * f.h} end
+ return s
+end
+local builtin = newScreen(1, "Built-in Retina Display", 0, 1470, 956)
+local projector = newScreen(2, "EPSON PJ", 1470, 1920, 1080)
+local visible, primary = {builtin}, builtin
+function builtin:setPrimary() primary = self; return true end
+function projector:setPrimary() primary = self; return true end
+function projector:mirrorOf(other) assert(other == builtin); visible = {builtin}; return true end
+function projector:mirrorStop() if #visible == 1 then visible = {builtin, projector} end; return true end
+function builtin:mirrorStop() return true end
+local function screenOf(frame)
+ local cx = frame.x + frame.w / 2
+ for _, s in ipairs(visible) do if cx >= s.f.x and cx < s.f.x + s.f.w then return s end end
+ return visible[1]
+end
+local win = {frame_ = {x = 100, y = 100, w = 600, h = 400}}
+function win:id() return 42 end
+function win:frame() return self.frame_ end
+function win:setFrame(f) self.frame_ = f end
+function win:screen() return screenOf(self.frame_) end
+function win:isStandard() return true end
+function win:isFullScreen() return false end
+function win:moveToScreen(s) local u = self:screen():toUnitRect(self.frame_); self.frame_ = s:fromUnitRect(u) end
+function win:maximize() local s = self:screen(); self.frame_ = {x = s.f.x, y = s.f.y, w = s.f.w, h = s.f.h} end
+function win:focus() end
+local decoded = {
+ ["{single}"] = {SPDisplaysDataType = {{spdisplays_ndrvs = {{spdisplays_mirror = "spdisplays_off"}}}}},
+ ["{mirrored}"] = {SPDisplaysDataType = {{spdisplays_ndrvs = {{spdisplays_mirror = "spdisplays_on"}, {spdisplays_mirror = "spdisplays_on"}}}}},
+}
+hs = {
+ settings = {get = function(k) return stored[k] end, set = function(k, v) stored[k] = v end},
+ alert = {show = function(msg, _, screen) table.insert(alerts, {msg = msg, screen = screen}) end},
+ screen = {
+  allScreens = function() return visible end,
+  primaryScreen = function() return primary end,
+  watcher = {new = function(fn) watcherFn = fn; return {start = function() end, stop = function() end} end},
+ },
+ window = {focusedWindow = function() return win end, get = function(id) return id == 42 and win or nil end},
+ canvas = {
+  windowLevels = {screenSaver = 1000},
+  new = function(frame)
+   local c = {frame = frame, shown = false, deleted = false}
+   function c:appendElements() return self end
+   function c:level(l) self.lvl = l; return self end
+   function c:behavior(b) self.beh = b; return self end
+   function c:show() self.shown = true; return self end
+   function c:delete() self.deleted = true end
+   table.insert(canvases, c); return c
+  end,
+ },
+ caffeinate = {set = function(kind, value) assert(kind == "displayIdle"); table.insert(caffeinate, value) end},
+ timer = {doAfter = function(_, fn) fn(); return {stop = function() end} end},
+ menubar = {new = function()
+  local m = {}
+  function m:setTitle(t) self.title = t end
+  function m:setTooltip() end
+  function m:setMenu() end
+  function m:delete() self.deleted = true end
+  table.insert(menubars, m); return m
+ end},
+ task = {new = function(_, cb) return {isRunning = function() return false end, start = function(self) cb(0, profiler); return self end} end},
+ json = {decode = function(s) return decoded[s] end},
+ urlevent = {openURL = function(url) table.insert(opened, url) end},
+}
+local ExternalDisplay = require("modules.external_display")
+local function live(list) local n = 0 for _, c in ipairs(list) do if c.shown and not c.deleted then n = n + 1 end end return n end
+local function lastAlert() return alerts[#alerts] end
+local function near(a, b) return math.abs(a - b) < 0.5 end
+local function connect() visible = {builtin, projector}; watcherFn() end
+local function disconnect() visible = {builtin}; watcherFn() end
+''' % str(ROOT / '.hammerspoon')
+
+    def run_lua(self, code):
+        result = subprocess.run([LUA, '-'], input=self.HOST + code, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_nothing_happens_without_an_external_screen(self):
+        self.run_lua('''
+local display = ExternalDisplay.new():start()
+display:togglePresentation()
+assert(lastAlert().msg == "外部ディスプレイがありません" and display.session == nil)
+assert(#caffeinate == 0 and #menubars == 0)
+assert(not display:toggleBlackout() and #canvases == 0, "the only screen must never be blacked out")
+-- Lid closed with one monitor: that monitor is the user's own screen.
+visible, primary = {projector}, projector
+assert(not display:toggleBlackout() and #canvases == 0)
+''')
+
+    def test_present_blackout_reload_and_unplug_restores_everything(self):
+        self.run_lua('''
+local display = ExternalDisplay.new():start()
+connect()
+assert(lastAlert().msg:find("⌥⌃P", 1, true) and lastAlert().screen == builtin, "a new screen gets one hint on the local screen")
+local hints = #alerts
+disconnect(); connect()
+assert(#alerts == hints, "a screen seen before must not repeat the hint")
+
+display:togglePresentation()
+assert(win:screen() == projector and win.frame_.w == 1920, "the focused window goes to the projector, maximized")
+assert(caffeinate[#caffeinate] == true and menubars[1].title == "▶︎ 発表中")
+assert(lastAlert().screen == builtin, "alerts stay on the local screen")
+assert(stored.externalDisplaySessionV1.targetUUID == "uuid-2")
+
+assert(display:toggleBlackout())
+assert(live(canvases) == 1 and canvases[1].frame == projector.f and canvases[1].lvl == 1000)
+assert(menubars[1].title == "■ 発表中")
+
+-- Hammerspoon reloads (e.g. a dotfiles pull) in the middle of the talk.
+display:stop()
+assert(live(canvases) == 0)
+local reloaded = ExternalDisplay.new():start()
+assert(live(canvases) == 1 and reloaded.session and reloaded.blackout, "state survives a reload")
+assert(caffeinate[#caffeinate] == true)
+
+disconnect()
+assert(reloaded.session == nil and not reloaded.blackout and live(canvases) == 0)
+assert(caffeinate[#caffeinate] == false)
+assert(near(win.frame_.x, 100) and near(win.frame_.y, 100) and near(win.frame_.w, 600), "the window returns to where it was")
+assert(stored.externalDisplaySessionV1 == nil and not stored.externalDisplayBlackoutV1)
+assert(lastAlert().msg:find("外れた", 1, true))
+''')
+
+    def test_primary_is_moved_to_the_local_screen_and_restored(self):
+        self.run_lua('''
+visible, primary = {builtin, projector}, projector
+local display = ExternalDisplay.new():start()
+display:togglePresentation()
+assert(primary == builtin, "notifications and the menu bar must stay on the local screen")
+display:togglePresentation()
+assert(primary == projector and near(win.frame_.x, 100), "ending restores the previous primary screen and window")
+-- If the user changed the primary screen during the talk, leave it alone.
+display:togglePresentation(); primary = projector; projector:setPrimary()
+local touched = false
+function projector:setPrimary() touched = true; primary = self; return true end
+display:togglePresentation()
+assert(not touched)
+''')
+
+    def test_mirror_toggle_and_presenting_from_a_mirrored_state(self):
+        self.run_lua('''
+visible = {builtin, projector}
+local display = ExternalDisplay.new():start()
+display:toggleBlackout()
+display:toggleMirror()
+assert(#visible == 1 and lastAlert().msg == "ミラーにしました")
+assert(live(canvases) == 0 and not display.blackout, "mirroring drops the overlay")
+profiler = "{mirrored}"
+display:togglePresentation()
+assert(#visible == 2 and display.session and win:screen() == projector, "presenting from mirror switches to extend first")
+display:togglePresentation()
+display:toggleMirror(); display:toggleMirror()
+assert(#visible == 2 and lastAlert().msg == "拡張にしました")
+-- An unmirror that macOS ignores sends the user to Displays settings.
+function projector:mirrorStop() return true end
+display:toggleMirror(); display.mirroredScreens = {}
+display:toggleMirror()
+assert(#visible == 1 and opened[1]:find("Displays", 1, true))
+''')

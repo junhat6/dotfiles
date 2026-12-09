@@ -226,7 +226,8 @@ end
 -- Capsomnia: 蓋を閉じている間のスリープ防止 (alt + ctrl + S)
 -- =============================================================================
 -- 蓋閉じ・バッテリー時の制御はCapsomniaに任せ、同アプリが監視するCaps Lockを操作する。
--- hs.caffeinateやpmsetを別途操作すると、Capsomniaの状態と食い違うため使わない。
+-- 蓋閉じのためにhs.caffeinateやpmsetを別途操作すると、Capsomniaの状態と食い違うため使わない。
+-- 発表中だけ画面を点けておく一時的な要求は、modules/external_display.lua が別に持つ。
 local capsomniaCheckTimer = nil
 local capsomniaCheckTask = nil
 local capsomniaRequest = 0
@@ -522,6 +523,27 @@ for desktopNumber = 1, 9 do
 		{ searchTerms = { "Mission Control", "Space", "デスクトップ移動" } }
 	)
 end
+
+-- =============================================================================
+-- 外部ディスプレイでの発表 (alt + ctrl + P/B/D)
+-- =============================================================================
+-- 手元（内蔵）は自分用、外は見せる用に分ける。外部ディスプレイを外すと自動で元に戻す（modules/external_display.lua）。
+local ExternalDisplay = require("modules.external_display")
+local externalDisplay = ExternalDisplay.new()
+
+bindWithHelp({ "alt", "ctrl" }, "P", "外部ディスプレイ", function()
+	return externalDisplay.session and "発表を終える（変えた設定を元に戻す）" or "発表を始める（拡張・ウィンドウを外へ・スリープ防止）"
+end, function()
+	externalDisplay:togglePresentation()
+end, { searchTerms = { "プレゼン", "present", "プロジェクター", "外部モニター", "画面共有" } })
+
+bindWithHelp({ "alt", "ctrl" }, "B", "外部ディスプレイ", "外の画面を黒くする／戻す", function()
+	externalDisplay:toggleBlackout()
+end, { searchTerms = { "暗転", "blackout", "隠す", "プロジェクター", "外部モニター" } })
+
+bindWithHelp({ "alt", "ctrl" }, "D", "外部ディスプレイ", "ミラー／拡張を切り替える", function()
+	externalDisplay:toggleMirror()
+end, { searchTerms = { "ミラーリング", "mirror", "duplicate", "extend", "拡張", "外部モニター" } })
 
 -- =============================================================================
 -- URLランチャー (alt + 数字, alt + shift + L)
@@ -1210,6 +1232,9 @@ local commandPalette = CommandPalette.new({
 	showGitHubRepos = function()
 		githubRepos:show()
 	end,
+	extraChoices = function()
+		return externalDisplay:paletteChoices()
+	end,
 })
 
 appShortcutManager:setPaletteCallback(function(currentApp)
@@ -1231,11 +1256,14 @@ local secureInput = SecureInput.new({
 	end,
 }):start()
 
+externalDisplay:start()
+
 -- 最後まで読み込めたときだけ出す。出なければ途中でエラーが起きている。
 hs.alert.show("Hammerspoon 設定を読み込みました")
 
 hs.shutdownCallback = function()
 	secureInput:stop()
+	externalDisplay:stop()
 	stopCapsomniaCheck()
 	holdToQuit:stop()
 	desktopCleanupHold:stop()

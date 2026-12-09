@@ -8,6 +8,8 @@ function CommandPalette.new(options)
 	self.showWindowSwitcher = options.showWindowSwitcher
 	self.showURLLauncher = options.showURLLauncher
 	self.showGitHubRepos = options.showGitHubRepos
+	-- 他のモジュールが足す項目。{ text, subText, action } の一覧を返す関数。
+	self.extraChoices = options.extraChoices
 	self.currentApp = nil
 	self.chooser = hs.chooser.new(function(choice)
 		if not choice then
@@ -25,6 +27,11 @@ function CommandPalette.new(options)
 			self.showURLLauncher()
 		elseif choice.actionID == "githubRepos" then
 			self.showGitHubRepos()
+		elseif choice.actionID == "extra" and choice.extraIndex then
+			local extra = self.extras and self.extras[choice.extraIndex]
+			if extra then
+				extra.action()
+			end
 		elseif choice.actionID == "cleanupDesktop" then
 			self.cleanupDesktop()
 		elseif choice.actionID == "launch" and choice.key then
@@ -77,12 +84,23 @@ function CommandPalette:buildChoices(currentApp)
 			subText = "Cmd + Shift + Q を0.8秒長押し — 選択すると操作方法を表示",
 			actionID = "cleanupDesktop",
 		},
-		{
-			text = "登録済みアプリの一覧",
-			subText = "下の項目を選ぶとアプリを開きます",
-			valid = false,
-		},
 	}
+
+	self.extras = self.extraChoices and self.extraChoices() or {}
+	for index, extra in ipairs(self.extras) do
+		table.insert(choices, {
+			text = extra.text,
+			subText = extra.subText,
+			actionID = "extra",
+			extraIndex = index,
+		})
+	end
+
+	table.insert(choices, {
+		text = "登録済みアプリの一覧",
+		subText = "下の項目を選ぶとアプリを開きます",
+		valid = false,
+	})
 
 	for _, binding in ipairs(self.appShortcuts:list()) do
 		table.insert(choices, {
