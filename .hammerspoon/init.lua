@@ -735,25 +735,26 @@ local function formatChromeVisitTime(chromeVisitTime)
 end
 
 -- Chrome起動中は履歴DBがロックされるため、一時コピーをSQLiteで読み込む。
-local function chromeHistoryChoices(excludedURLs)
+-- コピーは APFS のクローン（cp -c）で作る。数十 MB の履歴でも中身を書き写さないので数 ms で済む。
+-- クローンできない場所では、これまでどおりの普通のコピーに戻す。
+local function loadChromeHistory()
 	local historyPath = chromeHistoryPath()
 	if hs.fs.attributes(historyPath, "mode") ~= "file" then
 		return {}, "Chrome履歴が見つかりません"
 	end
 
 	local snapshotPath = os.tmpname()
-	local _, copied = hs.execute("/bin/cp " .. shellQuote(historyPath) .. " " .. shellQuote(snapshotPath))
+	local source, target = shellQuote(historyPath), shellQuote(snapshotPath)
+	local _, copied = hs.execute("/bin/cp -c " .. source .. " " .. target)
+	if not copied then
+		_, copied = hs.execute("/bin/cp " .. source .. " " .. target)
+	end
 	if not copied then
 		os.remove(snapshotPath)
 		return {}, "Chrome履歴を読み込めませんでした"
 	end
 
 	local choices = {}
-	local hiddenURLs = {}
-	for url in pairs(excludedURLs or {}) do
-		hiddenURLs[url] = true
-	end
-
 	local database = hs.sqlite3.open(snapshotPath)
 	if not database then
 		os.remove(snapshotPath)
@@ -782,25 +783,20 @@ LIMIT 100;
 ]], visitsSince7Days, visitsSince30Days)
 
 		for row in database:nrows(query) do
-			if not hiddenURLs[row.url] then
-				table.insert(choices, {
-					text = row.title and row.title ~= "" and row.title or row.url,
-					subText = "履歴 — 30日 "
-						.. row.visits_30d
-						.. "回・7日 "
-						.. row.visits_7d
-						.. "回・最終 "
-						.. formatChromeVisitTime(row.last_visit_time)
-						.. " — "
-						.. row.url,
-					title = row.title and row.title ~= "" and row.title or row.url,
-					url = row.url,
-					source = "history",
-				})
-			end
-			if #choices >= maxChromeHistoryChoices then
-				break
-			end
+			table.insert(choices, {
+				text = row.title and row.title ~= "" and row.title or row.url,
+				subText = "履歴 — 30日 "
+					.. row.visits_30d
+					.. "回・7日 "
+					.. row.visits_7d
+					.. "回・最終 "
+					.. formatChromeVisitTime(row.last_visit_time)
+					.. " — "
+					.. row.url,
+				title = row.title and row.title ~= "" and row.title or row.url,
+				url = row.url,
+				source = "history",
+			})
 		end
 	end)
 
@@ -811,6 +807,27 @@ LIMIT 100;
 		return {}, "Chrome履歴を読み込めませんでした"
 	end
 	return choices
+end
+
+-- 履歴はランチャーを開くたびに 1 回だけ読む。タブ一覧が届いた後の描き直しや、
+-- 右クリックでの登録・解除のたびに、コピーと SQL をやり直さない。
+local urlLauncherHistory = nil
+
+local function chromeHistoryChoices(excludedURLs)
+	if not urlLauncherHistory then
+		local rows, errorMessage = loadChromeHistory()
+		urlLauncherHistory = { rows = rows, errorMessage = errorMessage }
+	end
+	local choices = {}
+	for _, choice in ipairs(urlLauncherHistory.rows) do
+		if not (excludedURLs and excludedURLs[choice.url]) then
+			table.insert(choices, choice)
+			if #choices >= maxChromeHistoryChoices then
+				break
+			end
+		end
+	end
+	return choices, urlLauncherHistory.errorMessage
 end
 
 local function chromeWindowLabel(tab)
@@ -971,6 +988,7 @@ local function showURLLauncher()
 	urlLauncherSnapshot = nil
 	urlLauncherPreferredWindowID = nil
 	urlLauncherTabsLoading = chromeTabs:isRunning()
+	urlLauncherHistory = nil
 	urlLauncher:query("")
 	local historyError = refreshURLLauncherChoices()
 	urlLauncher:show()
