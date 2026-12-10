@@ -102,6 +102,11 @@ function ExternalDisplay.new(options)
 	self.menubar = nil
 	self.watcher = nil
 	self.task = nil
+	-- system_profiler で読んだ画面の数とミラーの有無。画面の構成が変わるたびに裏で読み直し、
+	-- ⌥⌃D を押した時点では問い合わせずにこれを使う。nil は「まだ分からない」。
+	self.displays = nil
+	self.displayWaiters = {}
+	self.displaysStale = false
 	return self
 end
 
@@ -295,18 +300,46 @@ end
 -- =============================================================================
 -- ミラー／拡張
 -- =============================================================================
+-- 読み終えたら self.displays を更新し、待っている callback をすべて呼ぶ。
+-- 読んでいる途中なら新しく起動せず、その答えを一緒に待つ。
 function ExternalDisplay:readDisplays(callback)
+	if callback then
+		table.insert(self.displayWaiters, callback)
+	end
 	if self.task and self.task:isRunning() then
-		self.task:terminate()
+		return
+	end
+	local function finish(displays)
+		self.displays = displays
+		local waiters = self.displayWaiters
+		self.displayWaiters = {}
+		for _, waiter in ipairs(waiters) do
+			waiter(displays)
+		end
 	end
 	self.task = hs.task.new("/usr/sbin/system_profiler", function(_, stdout)
 		self.task = nil
-		callback(ExternalDisplay.parseDisplays(stdout))
+		-- 読んでいる間に画面の構成が変わったら、その答えは古いので読み直す。
+		if self.displaysStale then
+			self.displaysStale = false
+			self:readDisplays()
+			return
+		end
+		finish(ExternalDisplay.parseDisplays(stdout))
 	end, { "SPDisplaysDataType", "-json" })
 	if not self.task or not self.task:start() then
 		self.task = nil
-		callback(nil)
+		finish(nil)
 	end
+end
+
+-- 画面の構成が変わったとき（hs.screen.watcher）に呼ぶ。覚えた答えを捨て、裏で読み直す。
+function ExternalDisplay:refreshDisplays()
+	self.displays = nil
+	if self.task and self.task:isRunning() then
+		self.displaysStale = true
+	end
+	self:readDisplays()
 end
 
 -- 外の画面が見えるようになるまで待つ（最長 3 秒）。done(true) は拡張に戻った、done(false) は戻らなかった。
@@ -342,16 +375,33 @@ function ExternalDisplay:whenPrimary(uuid, fn, attempts)
 	end
 end
 
-function ExternalDisplay:stopMirror(done, cancelled)
-	-- このモジュールでミラーにした画面は、見えなくなった後も記憶した hs.screen で解除できる。
-	for _, screen in ipairs(self.mirroredScreens) do
-		pcall(function() screen:mirrorStop() end)
-	end
+local function stopVisibleMirrors()
 	for _, screen in ipairs(hs.screen.allScreens()) do
 		pcall(function() screen:mirrorStop() end)
 	end
+end
+
+function ExternalDisplay:stopMirror(done, cancelled)
+	-- このモジュールでミラーにした画面は、見えなくなった後も記憶した hs.screen で解除できる。
+	-- mirrorStop は 1 回ごとに macOS へ画面の構成を出し直すので、記憶した画面で解除できたら、
+	-- 見えている画面には重ねて呼ばない。記憶がない（再読み込み後・自分でミラーにした）ときは、
+	-- 見えている画面から解除する。記憶した画面で外が出てこなければ、見えている画面からも試す。
+	local stopped = false
+	for _, screen in ipairs(self.mirroredScreens) do
+		local succeeded, result = pcall(function() return screen:mirrorStop() end)
+		stopped = stopped or (succeeded and result and true or false)
+	end
+	if not stopped then
+		stopVisibleMirrors()
+	end
 	self.mirroredScreens = {}
-	self:waitForExternal(function(extended)
+	local function giveUpOrRetry(extended)
+		if not extended and stopped then
+			stopped = false
+			stopVisibleMirrors()
+			self:waitForExternal(giveUpOrRetry, cancelled)
+			return
+		end
 		if not extended then
 			self:notify("ミラーを解除できませんでした。ディスプレイ設定で「拡張」を選んでください", 4)
 			hs.urlevent.openURL(DISPLAYS_SETTINGS_URL)
@@ -359,56 +409,69 @@ function ExternalDisplay:stopMirror(done, cancelled)
 		if done then
 			done(extended)
 		end
-	end, cancelled)
+	end
+	self:waitForExternal(giveUpOrRetry, cancelled)
 end
 
 -- 外部が見えないのは、つながっていないか、ミラー中のどちらか。
--- system_profiler の答えを待ってからだと解除が遅れるので、解除は先に始め、
+-- 押した時点では問い合わせず、画面の構成が変わるたびに裏で読んだ答え（self.displays）で決める。
+-- まだ読めていないときは解除を先に呼び、system_profiler は並行して読み、
 -- 外部がないと分かった時点で待つのをやめる。外部がなければ解除しても何も変わらない。
 function ExternalDisplay:extendFromMirror(done)
+	local known = self.displays
+	if known and known.count <= 1 and not known.mirrored then
+		self:notify("外部ディスプレイがありません")
+		return
+	end
 	local finished = false
 	local function isFinished()
 		return finished
 	end
+	self:stopMirror(function(extended)
+		finished = true
+		if extended then
+			local _, externals = self:screens()
+			self.displays = { count = 1 + #externals, mirrored = false }
+		end
+		done(extended)
+	end, isFinished)
+	if finished then
+		return
+	end
+	-- 解除を呼んだ後に出す。macOS が外の画面を出すまでの間、押したのが届いたと分かるように。
 	self:progress()
-	self:readDisplays(function(displays)
-		if not finished and displays and displays.count <= 1 and not displays.mirrored then
-			finished = true
-			self:notify("外部ディスプレイがありません")
-		end
-	end)
-	self:afterPaint(function()
-		if finished then
-			return
-		end
-		self:stopMirror(function(extended)
-			finished = true
-			done(extended)
-		end, isFinished)
-	end)
+	if not known then
+		self:readDisplays(function(displays)
+			if not finished and displays and displays.count <= 1 and not displays.mirrored then
+				finished = true
+				self:notify("外部ディスプレイがありません")
+			end
+		end)
+	end
 end
 
 function ExternalDisplay:toggleMirror()
-	local _, visibleExternals = self:screens()
+	local localScreen, visibleExternals = self:screens()
 	if #visibleExternals > 0 then
 		-- ミラーにすると外の画面は手元と同じになるので、黒い窓は残さない。
+		-- 黒い窓を残したままミラーにすると、行き場をなくした窓が手元に出るので、切替の前に消す。
 		if self.blackout then
 			self:setBlackout(false, true)
 		end
-		self:progress()
-		self:afterPaint(function()
-			local localScreen, externals = self:screens()
-			local mirrored = #externals > 0
-			for _, screen in ipairs(externals) do
-				local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
-				if succeeded and result then
-					table.insert(self.mirroredScreens, screen)
-				else
-					mirrored = false
-				end
+		-- 押したらすぐ切替を呼ぶ。表示は切替の後に回す（切替の間は Hammerspoon が止まり、先に出しても描かれない）。
+		local mirrored = true
+		for _, screen in ipairs(visibleExternals) do
+			local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
+			if succeeded and result then
+				table.insert(self.mirroredScreens, screen)
+			else
+				mirrored = false
 			end
-			self:notify(mirrored and "ミラーにしました" or "ミラーにできませんでした")
-		end)
+		end
+		if mirrored then
+			self.displays = { count = 1 + #visibleExternals, mirrored = true }
+		end
+		self:notify(mirrored and "ミラーにしました" or "ミラーにできませんでした")
 		return
 	end
 
@@ -639,7 +702,10 @@ function ExternalDisplay:start()
 	end
 	self:updateMenubar()
 
+	-- ミラー中かどうかは、押した時点で問い合わせなくて済むよう、構成が変わるたびに裏で読んでおく。
+	self:refreshDisplays()
 	self.watcher = hs.screen.watcher.new(function()
+		self:refreshDisplays()
 		if self.settleTimer then
 			self.settleTimer:stop()
 		end
@@ -667,6 +733,7 @@ function ExternalDisplay:stop()
 	end
 	self.timers = {}
 	self:clearProgress()
+	self.displayWaiters = {}
 	if self.task and self.task:isRunning() then
 		self.task:terminate()
 	end

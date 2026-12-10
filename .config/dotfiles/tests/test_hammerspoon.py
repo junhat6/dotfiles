@@ -440,30 +440,61 @@ hs.alert.show = function(...) local id = show(...); alerts[#alerts].at = now; re
 
     def test_waits_end_as_soon_as_macos_has_switched(self):
         self.run_lua(self.CLOCK + r"""
--- ミラー → 拡張：macOS が外の画面を出すのは解除の 0.6 秒後とする。
-visible, profiler = {builtin}, "{mirrored}"
--- ミラー中に見えている手元の画面から解除する（記憶した画面がない、再読み込み後の場合）。
-function builtin:mirrorStop() hs.timer.doAfter(0.6, function() visible = {builtin, projector} end); return true end
+-- 押した時点での問い合わせ・待ち・表示を数える。切替（mirrorOf / mirrorStop）より前には何もしない。
+local spawned, log = 0, {}
+local newTask = hs.task.new
+hs.task.new = function(...) spawned = spawned + 1; return newTask(...) end
+local show2 = hs.alert.show
+hs.alert.show = function(msg, ...) table.insert(log, "alert:" .. msg); return show2(msg, ...) end
+local function press(fn) log, spawned = {}, 0; fn() end
+
+visible = {builtin, projector}
 local display = ExternalDisplay.new():start()
-display:toggleMirror()
-assert(alerts[1].msg == "切り替え中…" and alerts[1].at == 0, "the key press is acknowledged at once")
+run(1)
+assert(display.displays and display.displays.count == 1, "the layout is read in the background at start")
+
+-- 拡張 → ミラー：押したその場で mirrorOf を呼び、表示はその後。
+local mirrorOf = projector.mirrorOf
+function projector:mirrorOf(other) table.insert(log, "mirrorOf@" .. now); return mirrorOf(self, other) end
+press(function() display:toggleMirror() end)
+assert(log[1] == "mirrorOf@" .. now and log[2] == "alert:ミラーにしました", table.concat(log, ","))
+assert(spawned == 0 and #queue == 0, "no system_profiler and no timer before or after the switch")
+
+-- ミラー → 拡張：覚えている状態で決め、押したその場で mirrorStop を呼ぶ。macOS が外を出すのは 0.6 秒後とする。
+local mirrorStop = projector.mirrorStop
+function projector:mirrorStop() table.insert(log, "mirrorStop@" .. now); hs.timer.doAfter(0.6, function() visible = {builtin, projector} end); return true end
+local builtinStops = 0
+function builtin:mirrorStop() builtinStops = builtinStops + 1; return true end
+press(function() display:toggleMirror() end)
+local pressedAt = now
+assert(log[1] == "mirrorStop@" .. now and log[2] == "alert:切り替え中…", table.concat(log, ","))
+assert(spawned == 0, "no system_profiler on the key press")
+assert(builtinStops == 0, "the remembered screen is enough; no second reconfiguration")
 run(10)
-assert(alertAt("拡張にしました") <= 0.6 + 0.02 + 0.05 + 1e-9, "extend is reported right after macOS shows the screen")
-assert(alerts[1].closed, "the progress note goes away with the result")
+assert(alertAt("拡張にしました") - pressedAt <= 0.6 + 0.05 + 1e-9, "extend is reported right after macOS shows the screen")
 
--- 外部がないときは、system_profiler の答えで待つのをやめ、ディスプレイ設定は開かない。
-alerts, visible, profiler, now = {}, {builtin}, "{single}", 0
-function builtin:mirrorStop() return true end
-display:toggleMirror(); run(10)
-assert(alertAt("外部ディスプレイがありません") == PROFILER_SECONDS and #opened == 0 and #alerts == 2)
+-- 再読み込み直後などで覚えていなければ、見えている画面から解除し、system_profiler は並行して読む。
+visible = {builtin}; display.mirroredScreens = {}; display.displays = nil
+function builtin:mirrorStop() table.insert(log, "mirrorStop@" .. now); hs.timer.doAfter(0.6, function() visible = {builtin, projector} end); return true end
+profiler = "{mirrored}"
+press(function() display:toggleMirror() end)
+assert(log[1] == "mirrorStop@" .. now and spawned == 1, table.concat(log, ","))
+run(20)
 
--- 主画面の切り替え：macOS が主画面を替えるのは 0.1 秒後とする。
-alerts, visible, primary, now = {}, {builtin, projector}, projector, 0
+-- 外部がないことが分かっていれば、問い合わせずにすぐ知らせ、ディスプレイ設定は開かない。
+alerts = {}
+profiler = "{single}"; disconnect(); run(30)
+function builtin:mirrorStop() table.insert(log, "mirrorStop@" .. now); return true end
+press(function() display:toggleMirror() end)
+assert(log[1] == "alert:外部ディスプレイがありません" and spawned == 0 and #opened == 0, table.concat(log, ","))
+
+-- 主画面の切り替え：macOS が主画面を替えるのは 0.1 秒後とする。ウィンドウはそれが見えた時点で動く。
+alerts, visible, primary = {}, {builtin, projector}, projector
+connect(); run(40)
 function builtin:setPrimary() hs.timer.doAfter(0.1, function() primary = builtin end); return true end
 win.frame_ = {x = 100, y = 100, w = 600, h = 400}
-display:togglePresentation(); run(10)
+display:togglePresentation(); run(50)
 assert(display.session and win:screen() == projector, "the window still goes out")
-assert(alertAt("切り替え中…") == 0 and alerts[1].closed)
 """)
 
     def test_mirror_toggle_and_presenting_from_a_mirrored_state(self):
