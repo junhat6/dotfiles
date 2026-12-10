@@ -276,8 +276,9 @@ local visible, primary = {builtin}, builtin
 function builtin:setPrimary() primary = self; return true end
 function projector:setPrimary() primary = self; return true end
 function projector:mirrorOf(other) assert(other == builtin); visible = {builtin}; return true end
+function builtin:mirrorOf(other) assert(other == projector); visible = {projector}; primary = projector; return true end
 function projector:mirrorStop() if #visible == 1 then visible = {builtin, projector} end; return true end
-function builtin:mirrorStop() return true end
+function builtin:mirrorStop() if #visible == 1 and visible[1] == projector then visible = {builtin, projector}; primary = builtin end; return true end
 local function screenOf(frame)
  local cx = frame.x + frame.w / 2
  for _, s in ipairs(visible) do if cx >= s.f.x and cx < s.f.x + s.f.w then return s end end
@@ -454,22 +455,23 @@ run(1)
 assert(display.displays and display.displays.count == 1, "the layout is read in the background at start")
 
 -- 拡張 → ミラー：押したその場で mirrorOf を呼び、表示はその後。
-local mirrorOf = projector.mirrorOf
-function projector:mirrorOf(other) table.insert(log, "mirrorOf@" .. now); return mirrorOf(self, other) end
+local mirrorOf = builtin.mirrorOf
+function builtin:mirrorOf(other) table.insert(log, "mirrorOf@" .. now); return mirrorOf(self, other) end
 press(function() display:toggleMirror() end)
 assert(log[1] == "mirrorOf@" .. now and log[2] == "alert:ミラーにしました", table.concat(log, ","))
 assert(spawned == 0 and #queue == 0, "no system_profiler and no timer before or after the switch")
 
 -- ミラー → 拡張：覚えている状態で決め、押したその場で mirrorStop を呼ぶ。macOS が外を出すのは 0.6 秒後とする。
-local mirrorStop = projector.mirrorStop
-function projector:mirrorStop() table.insert(log, "mirrorStop@" .. now); hs.timer.doAfter(0.6, function() visible = {builtin, projector} end); return true end
-local builtinStops = 0
-function builtin:mirrorStop() builtinStops = builtinStops + 1; return true end
+-- ミラーにしたのは手元の画面（外を写している）なので、覚えたその画面から解除する。
+assert(#visible == 1 and visible[1] == projector and display.mirroredScreens[1] == builtin, "the built-in mirrors the external, so the external keeps its mode")
+function builtin:mirrorStop() table.insert(log, "mirrorStop@" .. now); hs.timer.doAfter(0.6, function() visible = {builtin, projector}; primary = builtin end); return true end
+local visibleStops = 0
+function projector:mirrorStop() visibleStops = visibleStops + 1; return true end
 press(function() display:toggleMirror() end)
 local pressedAt = now
 assert(log[1] == "mirrorStop@" .. now and log[2] == "alert:切り替え中…", table.concat(log, ","))
 assert(spawned == 0, "no system_profiler on the key press")
-assert(builtinStops == 0, "the remembered screen is enough; no second reconfiguration")
+assert(visibleStops == 0, "the remembered screen is enough; no second reconfiguration")
 run(10)
 assert(alertAt("拡張にしました") - pressedAt <= 0.6 + 0.05 + 1e-9, "extend is reported right after macOS shows the screen")
 

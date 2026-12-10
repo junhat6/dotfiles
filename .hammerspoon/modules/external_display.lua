@@ -460,12 +460,28 @@ function ExternalDisplay:toggleMirror()
 		end
 		-- 押したらすぐ切替を呼ぶ。表示は切替の後に回す（切替の間は Hammerspoon が止まり、先に出しても描かれない）。
 		local mirrored = true
-		for _, screen in ipairs(visibleExternals) do
-			local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
+		if #visibleExternals == 1 then
+			-- 外の画面が 1 枚なら、手元の画面に外の画面を写させる（外が主になる）。
+			-- 外を手元に合わせる向きだと、外へ送る信号は同じでも macOS が外の映像リンクを
+			-- 一度落として張り直し、モニターが映像をつかみ直すまで数秒真っ黒になる
+			-- （Air と 27 インチのモニターで、外のモードが替わらないこの向きはリンクが落ちなかった）。
+			-- 手元の画面は外の解像度を縮めて映す。
+			local external = visibleExternals[1]
+			local succeeded, result = pcall(function() return localScreen:mirrorOf(external) end)
 			if succeeded and result then
-				table.insert(self.mirroredScreens, screen)
+				table.insert(self.mirroredScreens, localScreen)
 			else
 				mirrored = false
+			end
+		else
+			-- 内蔵が写せるのは 1 枚だけなので、外が複数のときは外の画面それぞれに手元を写させる。
+			for _, screen in ipairs(visibleExternals) do
+				local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
+				if succeeded and result then
+					table.insert(self.mirroredScreens, screen)
+				else
+					mirrored = false
+				end
 			end
 		end
 		if mirrored then
