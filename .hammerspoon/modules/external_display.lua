@@ -215,8 +215,12 @@ function ExternalDisplay:menuItems()
 			fn = function() self:toggleBlackout() end,
 		},
 		{
-			title = "ミラー／拡張を切り替える  ⌥⌃D",
+			title = "拡張 ⇄ ミラー（外 ← 内）  ⌥⌃D",
 			fn = function() self:toggleMirror() end,
+		},
+		{
+			title = "拡張 ⇄ ミラー（内 ← 外）  ⌥⌃⇧D",
+			fn = function() self:toggleMirrorExternal() end,
 		},
 	}
 end
@@ -235,9 +239,14 @@ function ExternalDisplay:paletteChoices()
 			action = function() self:toggleBlackout() end,
 		},
 		{
-			text = "ミラー／拡張を切り替える",
-			subText = "Alt + Ctrl + D",
+			text = "拡張 ⇄ ミラー（外の画面が手元を写す）",
+			subText = "Alt + Ctrl + D — 発表でふだん使う向き",
 			action = function() self:toggleMirror() end,
+		},
+		{
+			text = "拡張 ⇄ ミラー（手元の画面が外を写す）",
+			subText = "Alt + Ctrl + Shift + D — 外が主画面になる",
+			action = function() self:toggleMirrorExternal() end,
 		},
 	}
 end
@@ -450,52 +459,110 @@ function ExternalDisplay:extendFromMirror(done)
 	end
 end
 
-function ExternalDisplay:toggleMirror()
-	local localScreen, visibleExternals = self:screens()
-	if #visibleExternals > 0 then
-		-- ミラーにすると外の画面は手元と同じになるので、黒い窓は残さない。
-		-- 黒い窓を残したままミラーにすると、行き場をなくした窓が手元に出るので、切替の前に消す。
-		if self.blackout then
-			self:setBlackout(false, true)
+-- 映し方は 3 つ。表示の文言はこの 3 つだけにする。
+--   extend        拡張（ミラーなし）
+--   showLocal     外 ← 内：外の画面が手元を写す（手元が主）。発表で一番使う
+--   showExternal  内 ← 外：手元の画面が外を写す（外が主）
+ExternalDisplay.LABELS = { extend = "拡張", showLocal = "外 ← 内", showExternal = "内 ← 外" }
+
+-- 今の映し方を、押した時点では問い合わせずに決める。外が見えていれば拡張。
+-- 見えなければミラー中か外部なしで、手元（内蔵）が見えていれば外 ← 内、外だけ見えていれば内 ← 外。
+function ExternalDisplay:mirrorState()
+	local _, externals = self:screens()
+	if #externals > 0 then
+		return "extend"
+	end
+	for _, screen in ipairs(hs.screen.allScreens()) do
+		if ExternalDisplay.isBuiltin(screen) then
+			return "showLocal"
 		end
-		-- 押したらすぐ切替を呼ぶ。表示は切替の後に回す（切替の間は Hammerspoon が止まり、先に出しても描かれない）。
-		local mirrored = true
-		if #visibleExternals == 1 then
-			-- 外の画面が 1 枚なら、手元の画面に外の画面を写させる（外が主になる）。
-			-- 外を手元に合わせる向きだと、外へ送る信号は同じでも macOS が外の映像リンクを
-			-- 一度落として張り直し、モニターが映像をつかみ直すまで数秒真っ黒になる
-			-- （Air と 27 インチのモニターで、外のモードが替わらないこの向きはリンクが落ちなかった）。
-			-- 手元の画面は外の解像度を縮めて映す。
-			local external = visibleExternals[1]
-			local succeeded, result = pcall(function() return localScreen:mirrorOf(external) end)
+	end
+	return "showExternal"
+end
+
+-- 外の画面のモードを、同じ解像度・同じリフレッシュレートのまま「既定」の印のない方へ寄せる。
+-- macOS は外部ディスプレイに既定の印の付いたモードを選ぶが（Air と 27 インチのモニターで ID 85）、
+-- そのモードだと、外 ← 内のミラーにするたびに外の映像リンクを落として張り直し、
+-- モニターが映像をつかみ直すまで数秒真っ黒になる。印のない同じモード（ID 84）なら、
+-- ミラーにしても戻してもリンクは落ちない。hs.screen:setMode に今と同じ値を渡すと印のない方が選ばれ、
+-- すでにそうなっていれば何もしない（6ms）。寄せるときだけ一度リンクが落ちる。
+local function settleExternalMode(screen)
+	pcall(function()
+		local mode = screen:currentMode()
+		if mode then
+			screen:setMode(mode.w, mode.h, mode.scale, mode.freq, mode.depth)
+		end
+	end)
+end
+
+-- 拡張からミラーにする。押したらすぐ切替を呼ぶ。表示は切替の後に回す（切替の間は Hammerspoon が止まり、先に出しても描かれない）。
+function ExternalDisplay:mirror(direction)
+	local localScreen, externals = self:screens()
+	-- ミラーにすると外の画面は手元と同じになるので、黒い窓は残さない。
+	-- 黒い窓を残したままミラーにすると、行き場をなくした窓が手元に出るので、切替の前に消す。
+	if self.blackout then
+		self:setBlackout(false, true)
+	end
+	local mirrored = true
+	if direction == "showExternal" and #externals == 1 then
+		-- 手元は 1 枚しか写せないので、外が 1 枚のときだけ。外のモードは替わらず、リンクも落ちない。
+		local succeeded, result = pcall(function() return localScreen:mirrorOf(externals[1]) end)
+		if succeeded and result then
+			table.insert(self.mirroredScreens, localScreen)
+		else
+			mirrored = false
+		end
+	else
+		direction = "showLocal"
+		for _, screen in ipairs(externals) do
+			settleExternalMode(screen)
+			local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
 			if succeeded and result then
-				table.insert(self.mirroredScreens, localScreen)
+				table.insert(self.mirroredScreens, screen)
 			else
 				mirrored = false
 			end
-		else
-			-- 内蔵が写せるのは 1 枚だけなので、外が複数のときは外の画面それぞれに手元を写させる。
-			for _, screen in ipairs(visibleExternals) do
-				local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
-				if succeeded and result then
-					table.insert(self.mirroredScreens, screen)
-				else
-					mirrored = false
-				end
-			end
 		end
-		if mirrored then
-			self.displays = { count = 1 + #visibleExternals, mirrored = true }
-		end
-		self:notify(mirrored and "ミラーにしました" or "ミラーにできませんでした")
-		return
 	end
+	if mirrored then
+		self.displays = { count = 1 + #externals, mirrored = true }
+	end
+	self:notify(mirrored and ExternalDisplay.LABELS[direction] or "ミラーにできませんでした")
+end
 
+-- ミラーから拡張に戻す。then_ があれば、戻った後に続けて呼ぶ（知らせはそちらに任せる）。
+function ExternalDisplay:extend(then_)
 	self:extendFromMirror(function(extended)
-		if extended then
-			self:notify("拡張にしました")
+		if extended and then_ then
+			then_()
+		elseif extended then
+			self:notify(ExternalDisplay.LABELS.extend)
 		end
 	end)
+end
+
+-- Alt + Ctrl + D：拡張 ⇄ 外 ← 内。一番使う外 ← 内に 1 回で行き、1 回で戻る。
+-- 内 ← 外のときに押しても拡張に戻る。
+function ExternalDisplay:toggleMirror()
+	if self:mirrorState() == "extend" then
+		self:mirror("showLocal")
+	else
+		self:extend()
+	end
+end
+
+-- Alt + Ctrl + Shift + D：拡張 ⇄ 内 ← 外。外 ← 内のときに押すと内 ← 外へ替える。
+function ExternalDisplay:toggleMirrorExternal()
+	local state = self:mirrorState()
+	if state == "extend" then
+		self:mirror("showExternal")
+	elseif state == "showExternal" then
+		self:extend()
+	else
+		self:extend(function()
+			self:mirror("showExternal")
+		end)
+	end
 end
 
 -- =============================================================================

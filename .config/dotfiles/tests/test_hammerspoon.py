@@ -454,11 +454,11 @@ local display = ExternalDisplay.new():start()
 run(1)
 assert(display.displays and display.displays.count == 1, "the layout is read in the background at start")
 
--- 拡張 → ミラー：押したその場で mirrorOf を呼び、表示はその後。
+-- 拡張 → 内 ← 外（Shift + D）：押したその場で mirrorOf を呼び、表示はその後。
 local mirrorOf = builtin.mirrorOf
 function builtin:mirrorOf(other) table.insert(log, "mirrorOf@" .. now); return mirrorOf(self, other) end
-press(function() display:toggleMirror() end)
-assert(log[1] == "mirrorOf@" .. now and log[2] == "alert:ミラーにしました", table.concat(log, ","))
+press(function() display:toggleMirrorExternal() end)
+assert(log[1] == "mirrorOf@" .. now and log[2] == "alert:内 ← 外", table.concat(log, ","))
 assert(spawned == 0 and #queue == 0, "no system_profiler and no timer before or after the switch")
 
 -- ミラー → 拡張：覚えている状態で決め、押したその場で mirrorStop を呼ぶ。macOS が外を出すのは 0.6 秒後とする。
@@ -467,13 +467,13 @@ assert(#visible == 1 and visible[1] == projector and display.mirroredScreens[1] 
 function builtin:mirrorStop() table.insert(log, "mirrorStop@" .. now); hs.timer.doAfter(0.6, function() visible = {builtin, projector}; primary = builtin end); return true end
 local visibleStops = 0
 function projector:mirrorStop() visibleStops = visibleStops + 1; return true end
-press(function() display:toggleMirror() end)
+press(function() display:toggleMirrorExternal() end)
 local pressedAt = now
 assert(log[1] == "mirrorStop@" .. now and log[2] == "alert:切り替え中…", table.concat(log, ","))
 assert(spawned == 0, "no system_profiler on the key press")
 assert(visibleStops == 0, "the remembered screen is enough; no second reconfiguration")
 run(10)
-assert(alertAt("拡張にしました") - pressedAt <= 0.6 + 0.05 + 1e-9, "extend is reported right after macOS shows the screen")
+assert(alertAt("拡張") - pressedAt <= 0.6 + 0.05 + 1e-9, "extend is reported right after macOS shows the screen")
 
 -- 再読み込み直後などで覚えていなければ、見えている画面から解除し、system_profiler は並行して読む。
 visible = {builtin}; display.mirroredScreens = {}; display.displays = nil
@@ -499,20 +499,51 @@ display:togglePresentation(); run(50)
 assert(display.session and win:screen() == projector, "the window still goes out")
 """)
 
+    def test_three_ways_to_show_the_screens(self):
+        self.run_lua(r"""
+-- D は拡張 ⇄ 外 ← 内、Shift + D は拡張 ⇄ 内 ← 外。外 ← 内の前に、外のモードを同じ値で寄せる。
+local modes = {}
+function projector:currentMode() return {w = 2560, h = 1440, scale = 1, freq = 100, depth = 8} end
+function projector:setMode(w, h, scale, freq, depth) table.insert(modes, w .. "x" .. h .. "@" .. scale .. " " .. freq); return true end
+local order = {}
+local mirrorOf = projector.mirrorOf
+function projector:mirrorOf(other) table.insert(order, #modes); return mirrorOf(self, other) end
+visible = {builtin, projector}
+local display = ExternalDisplay.new():start()
+assert(display:mirrorState() == "extend")
+
+display:toggleMirror()
+assert(display:mirrorState() == "showLocal" and lastAlert().msg == "外 ← 内")
+assert(modes[1] == "2560x1440@1 100" and order[1] == 1, "the external mode is settled before mirroring")
+
+-- 外 ← 内から Shift + D で内 ← 外へ（拡張を経て替える。途中の「拡張」は出さない）。
+local before = #alerts
+display:toggleMirrorExternal()
+assert(display:mirrorState() == "showExternal" and lastAlert().msg == "内 ← 外")
+for i = before + 1, #alerts do assert(alerts[i].msg ~= "拡張") end
+assert(#modes == 1, "showing the external on the built-in leaves the external mode alone")
+
+-- 内 ← 外から D でも Shift + D でも拡張に戻る。
+display:toggleMirror()
+assert(display:mirrorState() == "extend" and lastAlert().msg == "拡張")
+display:toggleMirrorExternal(); display:toggleMirrorExternal()
+assert(display:mirrorState() == "extend" and lastAlert().msg == "拡張")
+""")
+
     def test_mirror_toggle_and_presenting_from_a_mirrored_state(self):
         self.run_lua('''
 visible = {builtin, projector}
 local display = ExternalDisplay.new():start()
 display:toggleBlackout()
 display:toggleMirror()
-assert(#visible == 1 and lastAlert().msg == "ミラーにしました")
+assert(#visible == 1 and visible[1] == builtin and lastAlert().msg == "外 ← 内", "D mirrors the built-in onto the external")
 assert(live(canvases) == 0 and not display.blackout, "mirroring drops the overlay")
 profiler = "{mirrored}"
 display:togglePresentation()
 assert(#visible == 2 and display.session and win:screen() == projector, "presenting from mirror switches to extend first")
 display:togglePresentation()
 display:toggleMirror(); display:toggleMirror()
-assert(#visible == 2 and lastAlert().msg == "拡張にしました")
+assert(#visible == 2 and lastAlert().msg == "拡張")
 -- An unmirror that macOS ignores sends the user to Displays settings.
 function projector:mirrorStop() return true end
 display:toggleMirror(); display.mirroredScreens = {}

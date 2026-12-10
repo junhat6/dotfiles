@@ -541,9 +541,13 @@ bindWithHelp({ "alt", "ctrl" }, "B", "外部ディスプレイ", "外の画面�
 	externalDisplay:toggleBlackout()
 end, { searchTerms = { "暗転", "blackout", "隠す", "プロジェクター", "外部モニター" } })
 
-bindWithHelp({ "alt", "ctrl" }, "D", "外部ディスプレイ", "ミラー／拡張を切り替える", function()
+bindWithHelp({ "alt", "ctrl" }, "D", "外部ディスプレイ", "拡張 ⇄ ミラー（外 ← 内：外が手元を写す）", function()
 	externalDisplay:toggleMirror()
 end, { searchTerms = { "ミラーリング", "mirror", "duplicate", "extend", "拡張", "外部モニター" } })
+
+bindWithHelp({ "alt", "ctrl", "shift" }, "D", "外部ディスプレイ", "拡張 ⇄ ミラー（内 ← 外：手元が外を写す）", function()
+	externalDisplay:toggleMirrorExternal()
+end, { searchTerms = { "ミラーリング", "mirror", "外を主画面に", "外部モニター" } })
 
 -- =============================================================================
 -- URLランチャー (alt + 数字, alt + shift + L)
