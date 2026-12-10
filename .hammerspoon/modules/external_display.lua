@@ -13,6 +13,12 @@ local SESSION_KEY = "externalDisplaySessionV1"
 local BLACKOUT_KEY = "externalDisplayBlackoutV1"
 local SEEN_KEY = "externalDisplaySeenV1"
 local DISPLAYS_SETTINGS_URL = "x-apple.systempreferences:com.apple.Displays-Settings.extension"
+-- 画面の切り替わりを確かめる間隔と回数。決め打ちで長く待たず、変わったのが見えた時点で進める。
+local POLL_SECONDS = 0.05
+local EXTERNAL_WAIT_POLLS = 60 -- 3 秒
+local PRIMARY_WAIT_POLLS = 10 -- 0.5 秒
+-- 表示を出してから重い処理に入るまでの間。1 フレーム（60Hz で約 17ms）を確実に挟む。
+local PAINT_SECONDS = 0.02
 
 -- 内蔵ディスプレイの名前は macOS の言語設定で変わる。
 function ExternalDisplay.isBuiltin(screen)
@@ -105,8 +111,28 @@ end
 
 -- 知らせは手元の画面に出す。前面のウィンドウが外にあっても、外には映さない。
 function ExternalDisplay:notify(message, seconds)
+	self:clearProgress()
 	local localScreen = self:screens()
 	hs.alert.show(message, nil, localScreen, seconds or 2)
+end
+
+-- ミラー・主画面の切り替えは、macOS が終えるまで Hammerspoon を止める。
+-- 押したのが届いたと分かるよう、その前に手元へ短く出す。フェードインは省き、次の知らせで消す。
+function ExternalDisplay:progress()
+	self:clearProgress()
+	self.progressAlert = hs.alert.show("切り替え中…", { fadeInDuration = 0 }, self:screens(), 5)
+end
+
+function ExternalDisplay:clearProgress()
+	if self.progressAlert then
+		hs.alert.closeSpecific(self.progressAlert, 0)
+		self.progressAlert = nil
+	end
+end
+
+-- 表示を出してから重い処理に入る。同じ呼び出しの中で続けると、表示が描かれる前に止まる。
+function ExternalDisplay:afterPaint(fn)
+	return self:after(PAINT_SECONDS, fn)
 end
 
 function ExternalDisplay:after(seconds, fn)
@@ -283,22 +309,40 @@ function ExternalDisplay:readDisplays(callback)
 	end
 end
 
--- 外の画面が見えるようになるまで待つ。done(true) は拡張に戻った、done(false) は戻らなかった。
-function ExternalDisplay:waitForExternal(done, attempts)
+-- 外の画面が見えるようになるまで待つ（最長 3 秒）。done(true) は拡張に戻った、done(false) は戻らなかった。
+-- cancelled() が true を返したら、done を呼ばずにやめる。
+function ExternalDisplay:waitForExternal(done, cancelled, attempts)
 	attempts = attempts or 0
+	if cancelled and cancelled() then
+		return
+	end
 	local _, externals = self:screens()
 	if #externals > 0 then
 		done(true)
-	elseif attempts >= 12 then
+	elseif attempts >= EXTERNAL_WAIT_POLLS then
 		done(false)
 	else
-		self:after(0.25, function()
-			self:waitForExternal(done, attempts + 1)
+		self:after(POLL_SECONDS, function()
+			self:waitForExternal(done, cancelled, attempts + 1)
 		end)
 	end
 end
 
-function ExternalDisplay:stopMirror(done)
+-- 主画面が uuid の画面に替わったのが見えたら fn を呼ぶ（最長 0.5 秒で見切る）。
+-- 替えた直後は画面の座標が古いことがあるため、ウィンドウはその後で動かす。
+function ExternalDisplay:whenPrimary(uuid, fn, attempts)
+	attempts = attempts or 0
+	local primary = hs.screen.primaryScreen()
+	if (primary and primary:getUUID() == uuid) or attempts >= PRIMARY_WAIT_POLLS then
+		fn()
+	else
+		self:after(POLL_SECONDS, function()
+			self:whenPrimary(uuid, fn, attempts + 1)
+		end)
+	end
+end
+
+function ExternalDisplay:stopMirror(done, cancelled)
 	-- このモジュールでミラーにした画面は、見えなくなった後も記憶した hs.screen で解除できる。
 	for _, screen in ipairs(self.mirroredScreens) do
 		pcall(function() screen:mirrorStop() end)
@@ -315,39 +359,63 @@ function ExternalDisplay:stopMirror(done)
 		if done then
 			done(extended)
 		end
+	end, cancelled)
+end
+
+-- 外部が見えないのは、つながっていないか、ミラー中のどちらか。
+-- system_profiler の答えを待ってからだと解除が遅れるので、解除は先に始め、
+-- 外部がないと分かった時点で待つのをやめる。外部がなければ解除しても何も変わらない。
+function ExternalDisplay:extendFromMirror(done)
+	local finished = false
+	local function isFinished()
+		return finished
+	end
+	self:progress()
+	self:readDisplays(function(displays)
+		if not finished and displays and displays.count <= 1 and not displays.mirrored then
+			finished = true
+			self:notify("外部ディスプレイがありません")
+		end
+	end)
+	self:afterPaint(function()
+		if finished then
+			return
+		end
+		self:stopMirror(function(extended)
+			finished = true
+			done(extended)
+		end, isFinished)
 	end)
 end
 
 function ExternalDisplay:toggleMirror()
-	local localScreen, externals = self:screens()
-	if #externals > 0 then
+	local _, visibleExternals = self:screens()
+	if #visibleExternals > 0 then
 		-- ミラーにすると外の画面は手元と同じになるので、黒い窓は残さない。
 		if self.blackout then
 			self:setBlackout(false, true)
 		end
-		local mirrored = true
-		for _, screen in ipairs(externals) do
-			local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
-			if succeeded and result then
-				table.insert(self.mirroredScreens, screen)
-			else
-				mirrored = false
+		self:progress()
+		self:afterPaint(function()
+			local localScreen, externals = self:screens()
+			local mirrored = #externals > 0
+			for _, screen in ipairs(externals) do
+				local succeeded, result = pcall(function() return screen:mirrorOf(localScreen) end)
+				if succeeded and result then
+					table.insert(self.mirroredScreens, screen)
+				else
+					mirrored = false
+				end
 			end
-		end
-		self:notify(mirrored and "ミラーにしました" or "ミラーにできませんでした")
+			self:notify(mirrored and "ミラーにしました" or "ミラーにできませんでした")
+		end)
 		return
 	end
 
-	self:readDisplays(function(displays)
-		if displays and displays.count <= 1 and not displays.mirrored then
-			self:notify("外部ディスプレイがありません")
-			return
+	self:extendFromMirror(function(extended)
+		if extended then
+			self:notify("拡張にしました")
 		end
-		self:stopMirror(function(extended)
-			if extended then
-				self:notify("拡張にしました")
-			end
-		end)
 	end)
 end
 
@@ -387,15 +455,19 @@ function ExternalDisplay:beginPresentation(localScreen, externals)
 	if movable then
 		session.windowID = win:id()
 		session.window = windowPlacement(win)
-		-- 主画面を替えた直後は画面の座標が更新しきれていないので、少し待ってから動かす。
-		self:after(primaryChanged and 0.5 or 0, function()
+		local function moveOut()
 			local current = findScreen(session.targetUUID)
 			if current then
 				win:moveToScreen(current, false, true, 0)
 				win:maximize(0)
 				win:focus()
 			end
-		end)
+		end
+		if primaryChanged then
+			self:whenPrimary(session.localUUID, moveOut)
+		else
+			moveOut()
+		end
 	end
 
 	-- Capsomnia（蓋を閉じたときのスリープ防止）とは別に、発表中だけ画面が暗くならないようにする。
@@ -411,21 +483,30 @@ end
 function ExternalDisplay:startPresentation()
 	local localScreen, externals = self:screens()
 	if #externals > 0 then
-		self:beginPresentation(localScreen, externals)
-		return
-	end
-	-- 外部が見えないのは、つながっていないか、ミラー中のどちらか。
-	self:readDisplays(function(displays)
-		if displays and displays.count <= 1 and not displays.mirrored then
-			self:notify("外部ディスプレイがありません")
+		local primary = hs.screen.primaryScreen()
+		if not primary or primary:id() == localScreen:id() then
+			self:beginPresentation(localScreen, externals)
 			return
 		end
-		self:stopMirror(function(extended)
-			if extended and not self.session then
-				local nextLocal, nextExternals = self:screens()
+		-- 主画面を手元へ替える間は止まるので、先に知らせを出す。
+		self:progress()
+		self:afterPaint(function()
+			local nextLocal, nextExternals = self:screens()
+			if self.session then
+				self:clearProgress()
+			elseif #nextExternals > 0 then
 				self:beginPresentation(nextLocal, nextExternals)
+			else
+				self:notify("外部ディスプレイがありません")
 			end
 		end)
+		return
+	end
+	self:extendFromMirror(function(extended)
+		if extended and not self.session then
+			local nextLocal, nextExternals = self:screens()
+			self:beginPresentation(nextLocal, nextExternals)
+		end
 	end)
 end
 
@@ -452,7 +533,7 @@ function ExternalDisplay:endPresentation(message)
 
 	local win = session.windowID and hs.window.get(session.windowID)
 	if win and session.window then
-		self:after(primaryRestored and 0.5 or 0, function()
+		local function moveBack()
 			local current = win:screen()
 			local stillOutside = current and current:getUUID() == session.targetUUID
 			local targetGone = findScreen(session.targetUUID) == nil
@@ -464,7 +545,12 @@ function ExternalDisplay:endPresentation(message)
 				local unit = session.window.unit
 				win:setFrame(home:fromUnitRect({ x = unit.x, y = unit.y, w = unit.w, h = unit.h }), 0)
 			end
-		end)
+		end
+		if primaryRestored then
+			self:whenPrimary(session.previousPrimaryUUID, moveBack)
+		else
+			moveBack()
+		end
 	end
 
 	self:save()
@@ -473,7 +559,17 @@ function ExternalDisplay:endPresentation(message)
 end
 
 function ExternalDisplay:togglePresentation()
-	if self.session then
+	if self.session and self.session.previousPrimaryUUID then
+		-- 主画面を元に戻す間は止まるので、先に知らせを出す。
+		self:progress()
+		self:afterPaint(function()
+			if self.session then
+				self:endPresentation()
+			else
+				self:clearProgress()
+			end
+		end)
+	elseif self.session then
 		self:endPresentation()
 	else
 		self:startPresentation()
@@ -570,6 +666,7 @@ function ExternalDisplay:stop()
 		timer:stop()
 	end
 	self.timers = {}
+	self:clearProgress()
 	if self.task and self.task:isRunning() then
 		self.task:terminate()
 	end

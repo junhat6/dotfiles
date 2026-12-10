@@ -299,7 +299,10 @@ local decoded = {
 }
 hs = {
  settings = {get = function(k) return stored[k] end, set = function(k, v) stored[k] = v end},
- alert = {show = function(msg, _, screen) table.insert(alerts, {msg = msg, screen = screen}) end},
+ alert = {
+  show = function(msg, _, screen) table.insert(alerts, {msg = msg, screen = screen}); return "alert-" .. #alerts end,
+  closeSpecific = function(id) alerts[tonumber(id:sub(7))].closed = true end,
+ },
  screen = {
   allScreens = function() return visible end,
   primaryScreen = function() return primary end,
@@ -405,6 +408,63 @@ function projector:setPrimary() touched = true; primary = self; return true end
 display:togglePresentation()
 assert(not touched)
 ''')
+
+    # 仮想の時計。macOS の反映の遅れ（system_profiler・ミラー解除・主画面の切り替え）を時刻で置き、
+    # キーを押してから結果が出るまでの待ちを測る。実機の秒数ではなく、こちらが足した待ちの量を見る。
+    CLOCK = """
+local now, seq, queue = 0, 0, {}
+hs.timer.doAfter = function(seconds, fn)
+ seq = seq + 1
+ local t = {at = now + seconds, seq = seq, fn = fn}
+ function t:stop() self.stopped = true end
+ table.insert(queue, t); return t
+end
+local function run(limit)
+ while true do
+  table.sort(queue, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.seq < b.seq end)
+  local t = queue[1]
+  if not t or t.at > limit then return end
+  table.remove(queue, 1); now = t.at
+  if not t.stopped then t.fn() end
+ end
+end
+local PROFILER_SECONDS = 0.3
+hs.task.new = function(_, cb)
+ return {isRunning = function() return false end, terminate = function() end,
+  start = function(self) hs.timer.doAfter(PROFILER_SECONDS, function() cb(0, profiler) end); return self end}
+end
+local function alertAt(msg) for _, a in ipairs(alerts) do if a.msg == msg then return a.at end end end
+local show = hs.alert.show
+hs.alert.show = function(...) local id = show(...); alerts[#alerts].at = now; return id end
+"""
+
+    def test_waits_end_as_soon_as_macos_has_switched(self):
+        self.run_lua(self.CLOCK + r"""
+-- ミラー → 拡張：macOS が外の画面を出すのは解除の 0.6 秒後とする。
+visible, profiler = {builtin}, "{mirrored}"
+-- ミラー中に見えている手元の画面から解除する（記憶した画面がない、再読み込み後の場合）。
+function builtin:mirrorStop() hs.timer.doAfter(0.6, function() visible = {builtin, projector} end); return true end
+local display = ExternalDisplay.new():start()
+display:toggleMirror()
+assert(alerts[1].msg == "切り替え中…" and alerts[1].at == 0, "the key press is acknowledged at once")
+run(10)
+assert(alertAt("拡張にしました") <= 0.6 + 0.02 + 0.05 + 1e-9, "extend is reported right after macOS shows the screen")
+assert(alerts[1].closed, "the progress note goes away with the result")
+
+-- 外部がないときは、system_profiler の答えで待つのをやめ、ディスプレイ設定は開かない。
+alerts, visible, profiler, now = {}, {builtin}, "{single}", 0
+function builtin:mirrorStop() return true end
+display:toggleMirror(); run(10)
+assert(alertAt("外部ディスプレイがありません") == PROFILER_SECONDS and #opened == 0 and #alerts == 2)
+
+-- 主画面の切り替え：macOS が主画面を替えるのは 0.1 秒後とする。
+alerts, visible, primary, now = {}, {builtin, projector}, projector, 0
+function builtin:setPrimary() hs.timer.doAfter(0.1, function() primary = builtin end); return true end
+win.frame_ = {x = 100, y = 100, w = 600, h = 400}
+display:togglePresentation(); run(10)
+assert(display.session and win:screen() == projector, "the window still goes out")
+assert(alertAt("切り替え中…") == 0 and alerts[1].closed)
+""")
 
     def test_mirror_toggle_and_presenting_from_a_mirrored_state(self):
         self.run_lua('''
