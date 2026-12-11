@@ -1,15 +1,14 @@
--- nix-server（教室の NixOS、Tailscale の中）へ、キー 1 つで画面共有と ssh を開く。
+-- nix-server（教室の NixOS、Tailscale の中）の画面共有を、キー 1 つで開く。
 --
 -- 画面共有は ~/.local/bin/nix-server-screen（パスワードをキーチェーンか 1Password から読み、
 -- sdl-freerdp に渡す）を起こす。すでに sdl-freerdp が動いていれば、新しく開かずにその窓を前に出す。
 -- RDP の相手は 1 人ずつなので、2 つ目の接続は 1 つ目を追い出してしまう。
--- ssh は WezTerm の新しい窓で `ssh nix-server`（~/.ssh/config の Host、tailnet.conf で配る）を開く。
+-- ssh は WezTerm の ⌘⌥N（.config/wezterm/wezterm.lua）で開く。
 local NixServer = {}
 NixServer.__index = NixServer
 
 local HOME = os.getenv("HOME")
 local SCREEN_SCRIPT = HOME .. "/.local/bin/nix-server-screen"
-local WEZTERM = "/Applications/WezTerm.app/Contents/MacOS/wezterm"
 local FREERDP_PROCESS = "sdl-freerdp"
 
 function NixServer.new(options)
@@ -66,19 +65,6 @@ function NixServer:openScreen()
 		self.screenTask = nil
 		self.alert("nix-server: " .. SCREEN_SCRIPT .. " を起動できませんでした")
 	end
-end
-
-function NixServer:openShell()
-	local task = hs.task.new(WEZTERM, function(exitCode)
-		if exitCode ~= 0 then
-			self.alert("nix-server: WezTerm で ssh を開けませんでした")
-		end
-	end, { "start", "--", "/usr/bin/ssh", "nix-server" })
-	if not (task and task:start()) then
-		self.alert("nix-server: WezTerm を起動できませんでした")
-		return
-	end
-	hs.application.launchOrFocus("WezTerm")
 end
 
 return NixServer

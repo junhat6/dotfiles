@@ -556,7 +556,7 @@ assert(#visible == 1 and opened[1]:find("Displays", 1, true))
 class NixServerShortcuts(unittest.TestCase):
     """Alt + R reuses an open RDP window and only speaks up on the script's own failures."""
 
-    def test_screen_and_shell(self):
+    def test_screen(self):
         code = '''
 package.path = %r .. "/?.lua;" .. package.path
 local alerts, tasks, pgrepOut = {}, {}, ""
@@ -590,8 +590,6 @@ assert(alerts[1] == "nix-server: 1Password からパスワードを読めませ�
 pgrepOut = "42\\n"
 ns:openScreen()
 assert(rdp.activated and #tasks == 2, "an open RDP window is brought forward instead of reconnecting")
-ns:openShell()
-assert(tasks[3].args[1] == "start" and tasks[3].args[3] == "/usr/bin/ssh" and tasks[3].args[4] == "nix-server")
 ''' % str(ROOT / '.hammerspoon')
         result = subprocess.run([LUA, '-'], input=code, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

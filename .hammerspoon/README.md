@@ -92,7 +92,6 @@ URL ランチャーの右クリックメニューでも、登録・解除がで�
 | Alt + Shift + 1〜9 | 現在の Chrome タブを URL スロットに登録・上書き | **例外：直接登録** |
 | Alt + Shift + , | 現在のウィンドウを1つ記憶する | **例外：直接登録** |
 | Alt + Shift + . | 記憶したウィンドウへ戻る | **例外：直接移動** |
-| Alt + Shift + R | WezTerm の新しい窓で `ssh nix-server` を開く（[nix-server](#nix-server-へ画面共有ssh)） | **例外：直接開く** |
 
 ウィンドウの記憶は設定の再読み込み・Hammerspoon の再起動で失われます。アプリや URL の保存スロットとは保存期間が異なります。
 
@@ -105,7 +104,7 @@ Alt + Shift + , で既に記憶しているウィンドウを変更するとき�
 | キー | 動作 | 覚え方 |
 | --- | --- | --- |
 | Alt + R | 画面共有を開く。すでに開いていれば、新しく接続せずその窓を前に出す | **R**emote |
-| Alt + Shift + R | WezTerm の新しい窓で `ssh nix-server` を開く | R に Shift で「中身（端末）へ」 |
+| ⌘⌥N（WezTerm の中） | nix-server に ssh したタブを開く。⌘⌥T の mini と同じ作り（[wezterm.lua](../.config/wezterm/wezterm.lua)） | **N**ixOS |
 
 - 画面共有は `~/.local/bin/nix-server-screen` が `sdl-freerdp`（`brew install freerdp`）を起こします。ターミナルから同じ名前で打っても開けます。
 - パスワードはキーチェーン（サービス名 `nix-server-rdp`）から読みます。無ければ 1Password の Automation 保管庫「Fedora 教室 画面共有 (RDP)」を **id で** `op read` し（デスクトップアプリ連携の Touch ID）、次からはキーチェーンの写しを使います。パスワードを変えたら `security delete-generic-password -s nix-server-rdp` で写しを消すと、次に 1Password から読み直します。

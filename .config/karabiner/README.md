@@ -9,7 +9,7 @@
 
 **選択プロファイル：** Default profile
 
-**設定のSHA-256：** `c67f54623ee94e7d0e026f7c0aa6c2bb4451b68a18134cc2c17e1127ceca1527`
+**設定のSHA-256：** `84a806457c3dfca1bb07af24c707cc5a13521f7b0285bc65e72035fa2d5494b5`
 
 ## 変更しているキー
 
@@ -42,7 +42,7 @@
 | 入力 | キー | 動作 |
 | --- | --- | --- |
 | Option | A・B・C・D・E・F・G・I・M・N・O・P・Q・R・S・T・U・V・W・X・Y・Z・1・2・3・4・5・6・7・8・9・, | `open -g hammerspoon://optionkey?mods=alt&key=…` |
-| Option + Shift | G・H・L・P・R・W・1・2・3・4・5・6・7・8・9・,・. | `open -g hammerspoon://optionkey?mods=alt+shift&key=…` |
+| Option + Shift | G・H・L・P・W・1・2・3・4・5・6・7・8・9・,・. | `open -g hammerspoon://optionkey?mods=alt+shift&key=…` |
 
 別のアプリが Secure Input（セキュア入力）を握っているあいだ、macOS は Option だけ・Option + Shift だけのホットキーを Hammerspoon に届けず、© などの文字が入力されます。Karabiner はその下の層でキーを受けるので、これらのキーは Karabiner が Hammerspoon へ URL で中継します。Hammerspoon 側で割り当てのないキーは、本来の文字を入力し直します。中継するキーは [Hammerspoon の README](../../.hammerspoon/README.md) の割り当てと合わせ、テストで突き合わせます。
 

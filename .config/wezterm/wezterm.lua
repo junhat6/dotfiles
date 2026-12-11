@@ -28,7 +28,8 @@ config.window_padding = {
 	top = 5,
 	bottom = 5,
 }
-config.hide_tab_bar_if_only_one_tab = true
+-- タブが 1 つでも Air / Mini の印が見えるよう、タブバーは常に出す。
+config.hide_tab_bar_if_only_one_tab = false
 config.window_close_confirmation = "NeverPrompt"
 
 -- 枠（タイトルバー/信号機ボタン）を消す。リサイズだけ可能。
@@ -66,6 +67,39 @@ config.colors = {
 		},
 	},
 }
+
+-- --- Air / Mini / nix タブ ---
+-- Mac mini への接続先。WezTerm が ~/.ssh/config の Host から自動で作る SSH ドメインを使う。
+--   "SSH:<Host名>"    = 素の SSH（tmux もマルチプレクサもなし。切れたらタブも閉じる）
+--   "SSHMUX:<Host名>" = 接続先にも WezTerm が要る、セッションが残る方式（今回は使わない）
+-- mac-mini は tmux を起動しない普通の Host（tmux で入りたいときは ssh mac-mini-tmux）。
+local MINI_DOMAIN = "SSH:mac-mini"
+
+-- 教室の NixOS。Host nix-server は ~/.ssh/config から Include する tailnet.conf にあり、
+-- WezTerm は "~/" で始まる Include を読まないので自動の SSH ドメインができない。そこで同じ形
+-- （素の SSH、マルチプレクサなし）のドメインを自分で足す。宛先とユーザーは tailnet.conf と同じ。
+local NIX_DOMAIN = "SSH:nix-server"
+config.ssh_domains = wezterm.default_ssh_domains()
+table.insert(config.ssh_domains, {
+	name = NIX_DOMAIN,
+	remote_address = "100.123.199.48",
+	username = "junhat6",
+	multiplexing = "None",
+	assume_shell = "Posix",
+})
+local DOMAIN_LABELS = { [MINI_DOMAIN] = "Mini", [NIX_DOMAIN] = "nix" }
+
+-- タブ名の頭に [Air] / [Mini] / [nix] を付ける。ペインがどのドメインにいるかで判定する。
+-- 手で付けた名前 (tab:set_title) があればそれを、なければ実行中のタイトルを使う。
+wezterm.on("format-tab-title", function(tab, _tabs, _panes, _config, _hover, max_width)
+	local host = DOMAIN_LABELS[tab.active_pane.domain_name] or "Air"
+	local title = tab.tab_title
+	if not title or #title == 0 then
+		title = tab.active_pane.title
+	end
+	local text = " " .. (tab.tab_index + 1) .. " [" .. host .. "] " .. title .. " "
+	return wezterm.truncate_right(text, max_width)
+end)
 
 -- --- カーソル ---
 config.default_cursor_style = "BlinkingBlock"
@@ -152,7 +186,22 @@ config.keys = {
 	-- SUPER (⌘) 系：macOS アプリ標準の操作
 	-- =========================================================
 	-- タブ
-	{ key = "t", mods = "SUPER", action = act.SpawnTab("CurrentPaneDomain") },
+	{ key = "t", mods = "SUPER", action = act.SpawnTab({ DomainName = "local" }) }, -- Air（Mini のタブにいても Air を開く）
+	{ key = "t", mods = "SUPER|ALT", action = act.SpawnTab({ DomainName = MINI_DOMAIN }) }, -- Mac mini
+	{ key = "n", mods = "SUPER|ALT", action = act.SpawnTab({ DomainName = NIX_DOMAIN }) }, -- nix-server（N は NixOS）
+	-- 今のタブの名前を変える（空のまま Enter で自動の名前に戻る）
+	{
+		key = ",",
+		mods = "LEADER",
+		action = act.PromptInputLine({
+			description = "(wezterm) Rename tab:",
+			action = wezterm.action_callback(function(window, _pane, line)
+				if line then
+					window:active_tab():set_title(line)
+				end
+			end),
+		}),
+	},
 	{ key = "w", mods = "SUPER", action = act.CloseCurrentTab({ confirm = true }) },
 	{ key = "1", mods = "SUPER", action = act.ActivateTab(0) },
 	{ key = "2", mods = "SUPER", action = act.ActivateTab(1) },

@@ -550,19 +550,16 @@ bindWithHelp({ "alt", "ctrl", "shift" }, "D", "外部ディスプレイ", "拡�
 end, { searchTerms = { "ミラーリング", "mirror", "外を主画面に", "外部モニター" } })
 
 -- =============================================================================
--- nix-server (alt + R / alt + shift + R)
+-- nix-server の画面共有 (alt + R)
 -- =============================================================================
--- 教室の NixOS へ、R（Remote）で画面共有、Shift を足して ssh。パスワードは人が打たない（modules/nix_server.lua）。
+-- 教室の NixOS へ、R（Remote）で画面共有。パスワードは人が打たない（modules/nix_server.lua）。
+-- ssh は WezTerm の ⌘⌥N（⌘⌥T の mini と同じ作り。.config/wezterm/wezterm.lua）。
 local NixServer = require("modules.nix_server")
 local nixServer = NixServer.new()
 
 bindWithHelp({ "alt" }, "R", "nix-server", "画面共有を開く（開いていれば前に出す）", function()
 	nixServer:openScreen()
 end, { searchTerms = { "画面共有", "リモートデスクトップ", "RDP", "FreeRDP", "教室", "Fedora", "NixOS" } })
-
-bindWithHelp({ "alt", "shift" }, "R", "nix-server", "WezTerm で ssh nix-server を開く", function()
-	nixServer:openShell()
-end, { searchTerms = { "ssh", "ターミナル", "教室", "Fedora", "NixOS" } })
 
 -- =============================================================================
 -- URLランチャー (alt + 数字, alt + shift + L)

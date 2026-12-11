@@ -1051,26 +1051,6 @@
               {
                 "type": "basic",
                 "from": {
-                  "key_code": "r",
-                  "modifiers": {
-                    "mandatory": [
-                      "option",
-                      "shift"
-                    ],
-                    "optional": [
-                      "caps_lock"
-                    ]
-                  }
-                },
-                "to": [
-                  {
-                    "shell_command": "/usr/bin/open -g 'hammerspoon://optionkey?mods=alt+shift&key=r'"
-                  }
-                ]
-              },
-              {
-                "type": "basic",
-                "from": {
                   "key_code": "w",
                   "modifiers": {
                     "mandatory": [
