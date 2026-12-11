@@ -8,7 +8,7 @@
 
 | 組み合わせ | 主な系統 | 覚え方 | 現在の例外・境界 |
 | --- | --- | --- | --- |
-| **Alt + 英字** | **アプリを直接開く・切り替える** | よく使うアプリへ一発で移動 | H/J/K/L は Karabiner の文字編集用で、アプリ登録不可 |
+| **Alt + 英字** | **アプリを直接開く・切り替える** | よく使うアプリへ一発で移動 | H/J/K/L は Karabiner の文字編集用、R は nix-server の画面共有で、アプリ登録不可 |
 | **Alt + 数字** | **登録済み URL を直接開く** | 数字は URL の保存スロット | 「Alt はアプリ系」とだけ覚えると例外になる |
 | **Alt + Shift** | **検索・一覧・管理の画面を開く** | 選択肢を出してから操作 | 数字は URL 登録、`,` / `.` はウィンドウの記憶・復帰 |
 | **Alt + Ctrl** | **ウィンドウの配置・画面間移動** | 今のウィンドウと画面を整える | H/L は文字編集、S は Capsomnia によるスリープ防止の切り替え。P/B/D（D は Shift 付きも）は外部ディスプレイ |
@@ -44,7 +44,7 @@
 | Alt + V | Amical | **V**oice（音声入力） |
 | Alt + Z | zoom.us | **Z**oom |
 
-割り当てられるのは英字 a〜z とカンマです。H/J/K/L は矢印キーに使うため選べません。
+割り当てられるのは英字 a〜z とカンマです。H/J/K/L は矢印キーに、R は [nix-server の画面共有](#nix-server-へ画面共有ssh) に使うため選べません。
 
 初回設定は、その端末で一度だけ `hs.settings` に書き込まれます。初期化済みの端末では、初回設定を更新しても既存の登録は上書きしません。
 
@@ -92,10 +92,27 @@ URL ランチャーの右クリックメニューでも、登録・解除がで�
 | Alt + Shift + 1〜9 | 現在の Chrome タブを URL スロットに登録・上書き | **例外：直接登録** |
 | Alt + Shift + , | 現在のウィンドウを1つ記憶する | **例外：直接登録** |
 | Alt + Shift + . | 記憶したウィンドウへ戻る | **例外：直接移動** |
+| Alt + Shift + R | WezTerm の新しい窓で `ssh nix-server` を開く（[nix-server](#nix-server-へ画面共有ssh)） | **例外：直接開く** |
 
 ウィンドウの記憶は設定の再読み込み・Hammerspoon の再起動で失われます。アプリや URL の保存スロットとは保存期間が異なります。
 
 Alt + Shift + , で既に記憶しているウィンドウを変更するときも、上書き確認を表示します。検索画面を開くキーや記憶先へ戻るキーでは確認しません。アプリ登録の使用済みキーへの上書きは、パレット側でも確認します。
+
+## nix-server へ画面共有・ssh
+
+教室の NixOS（Tailscale の中、`100.123.199.48`）へ、パスワードを打たずに入ります（[nix_server.lua](modules/nix_server.lua)）。
+
+| キー | 動作 | 覚え方 |
+| --- | --- | --- |
+| Alt + R | 画面共有を開く。すでに開いていれば、新しく接続せずその窓を前に出す | **R**emote |
+| Alt + Shift + R | WezTerm の新しい窓で `ssh nix-server` を開く | R に Shift で「中身（端末）へ」 |
+
+- 画面共有は `~/.local/bin/nix-server-screen` が `sdl-freerdp`（`brew install freerdp`）を起こします。ターミナルから同じ名前で打っても開けます。
+- パスワードはキーチェーン（サービス名 `nix-server-rdp`）から読みます。無ければ 1Password の Automation 保管庫「Fedora 教室 画面共有 (RDP)」を **id で** `op read` し（デスクトップアプリ連携の Touch ID）、次からはキーチェーンの写しを使います。パスワードを変えたら `security delete-generic-password -s nix-server-rdp` で写しを消すと、次に 1Password から読み直します。
+- パスワードは引数（`/p:`）にせず `/args-from:stdin` で渡すので、`ps` に出ません。FreeRDP の出力は `~/Library/Logs/nix-server-screen.log`（毎回上書き）に出ます。
+- RDP の相手は 1 人ずつなので、2 つ目の接続は 1 つ目を追い出します。Alt + R を連打しても 2 本目は起こしません。
+- `ssh nix-server` の設定は `.config/dotfiles/ssh/tailnet.conf` にあり、全 Mac に配ります。鍵は nixos-config（`hosts/nix-server`）が配ります。
+- 画面に出すのは失敗したときの 1 行だけです。接続そのものの失敗は FreeRDP が自分の窓で知らせます。
 
 ## Alt + Ctrl：ウィンドウの配置・画面間移動
 

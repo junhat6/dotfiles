@@ -1,0 +1,49 @@
+#!/bin/bash
+# nix-server（教室の NixOS、Tailscale の中）の画面共有を、パスワードを打たずに開く。
+# Hammerspoon の Alt + R から呼ぶ。ターミナルから `nix-server-screen` でも開ける。
+#
+# パスワードはキーチェーン（サービス名 nix-server-rdp）から読む。無ければ 1Password の
+# Automation 保管庫の項目を id で読み（Air ではデスクトップアプリ連携の Touch ID）、次からは
+# キーチェーンの写しを使う。値は引数にせず /args-from:stdin で渡すので ps に出ない。
+set -u
+
+HOST=${NIX_SERVER_HOST:-100.123.199.48}
+RDP_USER=${NIX_SERVER_USER:-junhat6}
+KEYCHAIN_SERVICE=nix-server-rdp
+# FreeRDP の出力は毎回ここへ上書きする（パスワードは FreeRDP が伏せるので載らない）。
+LOG=$HOME/Library/Logs/nix-server-screen.log
+# 「Fedora 教室 画面共有 (RDP)」。題は日本語で同名もありうるため id で指す。
+OP_REF=op://oepazpmzalezeysmn2ov5k2bdu/u7wqrmnfhfpl34xjysatoxwsgy/password
+
+export PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
+
+fail() {
+  echo "nix-server-screen: $*" >&2
+  exit 1
+}
+
+command -v sdl-freerdp >/dev/null 2>&1 || fail "sdl-freerdp がありません（brew install freerdp）"
+
+password=$(/usr/bin/security find-generic-password -s "$KEYCHAIN_SERVICE" -a "$RDP_USER" -w 2>/dev/null)
+if [ -z "$password" ]; then
+  command -v op >/dev/null 2>&1 || fail "キーチェーンにも 1Password CLI にもパスワードがありません"
+  password=$(op read "$OP_REF" 2>/dev/null) || password=
+  [ -n "$password" ] || fail "1Password からパスワードを読めませんでした"
+  # security -i は標準入力からコマンドを読むので、値が引数（ps）に出ない。
+  # -T /usr/bin/security: 次からこのスクリプトが確認なしで読める。-U: あれば上書き。
+  quoted=$(printf '%s' "$password" | sed 's/[\\"]/\\&/g')
+  printf 'add-generic-password -U -a %s -s %s -T /usr/bin/security -w "%s"\n' \
+    "$RDP_USER" "$KEYCHAIN_SERVICE" "$quoted" | /usr/bin/security -i >/dev/null 2>&1 ||
+    echo "nix-server-screen: キーチェーンに保存できませんでした（次回も 1Password から読みます）" >&2
+fi
+
+# /args-from:stdin は 1 行 1 引数。printf はシェル組み込みなので値は ps に出ない。
+# /cert:ignore: 相手は Tailscale（WireGuard）が鍵で確かめた端末なので、RDP の自己署名証明書の
+# 確認は省く（tofu だとサーバー側で証明書を作り直すたびに確認の窓が出る）。
+printf '%s\n' \
+  "/v:$HOST" \
+  "/u:$RDP_USER" \
+  "/p:$password" \
+  /dynamic-resolution \
+  /cert:ignore |
+  sdl-freerdp /args-from:stdin >"$LOG" 2>&1

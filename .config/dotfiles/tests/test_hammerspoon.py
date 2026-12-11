@@ -550,3 +550,48 @@ display:toggleMirror(); display.mirroredScreens = {}
 display:toggleMirror()
 assert(#visible == 1 and opened[1]:find("Displays", 1, true))
 ''')
+
+
+@unittest.skipUnless(LUA, 'Lua runtime is not installed')
+class NixServerShortcuts(unittest.TestCase):
+    """Alt + R reuses an open RDP window and only speaks up on the script's own failures."""
+
+    def test_screen_and_shell(self):
+        code = '''
+package.path = %r .. "/?.lua;" .. package.path
+local alerts, tasks, pgrepOut = {}, {}, ""
+local rdp = {activated = false}
+function rdp:unhide() end
+function rdp:activate() self.activated = true end
+hs = {
+ alert = {show = function(m) table.insert(alerts, m) end},
+ execute = function(cmd) assert(cmd:find("pgrep", 1, true)); return pgrepOut end,
+ application = {
+  applicationForPID = function(pid) return pid == 42 and rdp or nil end,
+  launchOrFocus = function() end,
+ },
+ task = {new = function(path, cb, args)
+  local t = {path = path, cb = cb, args = args, running = true}
+  function t:start() return self end
+  function t:isRunning() return self.running end
+  table.insert(tasks, t); return t
+ end},
+}
+local ns = require("modules.nix_server").new()
+ns:openScreen()
+assert(#tasks == 1 and tasks[1].path:find("/.local/bin/nix-server-screen", 1, true))
+ns:openScreen()
+assert(#tasks == 1, "pressing again while connecting must not start a second session")
+tasks[1].running = false; tasks[1].cb(0, "", "[WARN] FreeRDP noise\\n")
+assert(#alerts == 0, "FreeRDP output alone is not an error to show")
+ns:openScreen(); tasks[2].running = false
+tasks[2].cb(1, "", "x\\nnix-server-screen: 1Password からパスワードを読めませんでした\\n")
+assert(alerts[1] == "nix-server: 1Password からパスワードを読めませんでした", alerts[1])
+pgrepOut = "42\\n"
+ns:openScreen()
+assert(rdp.activated and #tasks == 2, "an open RDP window is brought forward instead of reconnecting")
+ns:openShell()
+assert(tasks[3].args[1] == "start" and tasks[3].args[3] == "/usr/bin/ssh" and tasks[3].args[4] == "nix-server")
+''' % str(ROOT / '.hammerspoon')
+        result = subprocess.run([LUA, '-'], input=code, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

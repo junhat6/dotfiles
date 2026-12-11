@@ -184,7 +184,8 @@ class KarabinerMap(unittest.TestCase):
             expected |= {('alt+shift' if shift else 'alt', str(n)) for n in range(1, 10)}
         # App shortcuts are assigned per machine, so relay every assignable key.
         reserved = {line.split('=')[0].strip() for line in re.search(r'reservedKeys = \{(.*?)\n\t\}', init, re.S).group(1).splitlines() if '=' in line}
-        self.assertEqual(reserved, set('hjkl'))
+        # H/J/K/L are Karabiner chords; any other reserved key must be one init.lua binds itself.
+        self.assertEqual(reserved - {key for mods, key in expected if mods == 'alt'}, set('hjkl'))
         apps = (ROOT / '.hammerspoon/modules/app_shortcuts.lua').read_text()
         extra = re.search(r'local EXTRA_KEYS = \{ (.*?) \}', apps).group(1)
         assignable = (set('abcdefghijklmnopqrstuvwxyz') - reserved) | set(re.findall(r'"(.)"', extra))

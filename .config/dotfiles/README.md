@@ -351,3 +351,5 @@ python3 ~/.config/dotfiles/scripts/setup_machine.py prepare-apps --check-only --
 2. 接続元の公開鍵（`~/.ssh/id_ed25519.pub`、無ければ `ssh-keygen -t ed25519`）を `~/.ssh/authorized_keys` に追加する。`from="<接続元の Tailscale IP>"` を前置すると tailnet の当該端末からだけ使える鍵になる。
 
 確認: `ssh macbook-raw hostname`。
+
+同じファイルに、教室の NixOS へ人が入るための `nix-server` も置く（`ssh nix-server`。BatchMode・接続の使い回しは付けない）。Hammerspoon の Alt + Shift + R でも開ける。
