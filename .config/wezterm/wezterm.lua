@@ -75,24 +75,16 @@ config.colors = {
 -- mac-mini は tmux を起動しない普通の Host（tmux で入りたいときは ssh mac-mini-tmux）。
 local MINI_DOMAIN = "SSH:mac-mini"
 
--- 教室の NixOS。Host nix-server は ~/.ssh/config から Include する tailnet.conf にあり、
--- WezTerm は "~/" で始まる Include を読まないので自動の SSH ドメインができない。そこで同じ形
--- （素の SSH、マルチプレクサなし）のドメインを自分で足す。宛先とユーザーは tailnet.conf と同じ。
-local NIX_DOMAIN = "SSH:nix-server"
-config.ssh_domains = wezterm.default_ssh_domains()
-table.insert(config.ssh_domains, {
-	name = NIX_DOMAIN,
-	remote_address = "100.123.199.48",
-	username = "junhat6",
-	multiplexing = "None",
-	assume_shell = "Posix",
-})
-local DOMAIN_LABELS = { [MINI_DOMAIN] = "Mini", [NIX_DOMAIN] = "nix" }
-
--- タブ名の頭に [Air] / [Mini] / [nix] を付ける。ペインがどのドメインにいるかで判定する。
+-- タブ名の頭に [Air] / [Mini] / [nix] を付ける。Mini はペインのドメイン、nix はタブの題で判定する。
 -- 手で付けた名前 (tab:set_title) があればそれを、なければ実行中のタイトルを使う。
 wezterm.on("format-tab-title", function(tab, _tabs, _panes, _config, _hover, max_width)
-	local host = DOMAIN_LABELS[tab.active_pane.domain_name] or "Air"
+	local host = "Air"
+	if tab.active_pane.domain_name == MINI_DOMAIN then
+		host = "Mini"
+	elseif tab.active_pane.title:find("@nix%-server") then
+		-- ⌘⌥N のタブは手元の ssh なので、接続先のシェルが出す題（user@nix-server: ~）で見分ける。
+		host = "nix"
+	end
 	local title = tab.tab_title
 	if not title or #title == 0 then
 		title = tab.active_pane.title
@@ -188,19 +180,10 @@ config.keys = {
 	-- タブ
 	{ key = "t", mods = "SUPER", action = act.SpawnTab({ DomainName = "local" }) }, -- Air（Mini のタブにいても Air を開く）
 	{ key = "t", mods = "SUPER|ALT", action = act.SpawnTab({ DomainName = MINI_DOMAIN }) }, -- Mac mini
-	-- nix-server（N は NixOS）。ドメインは WezTerm の起動時にしか作られないので、設定を足す前から
-	-- 開いている WezTerm では、同じタブを ssh コマンドで開く（次に起動し直すとドメインに切り替わる）。
-	{
-		key = "n",
-		mods = "SUPER|ALT",
-		action = wezterm.action_callback(function(window, pane)
-			if wezterm.mux.get_domain(NIX_DOMAIN) then
-				window:perform_action(act.SpawnTab({ DomainName = NIX_DOMAIN }), pane)
-			else
-				window:perform_action(act.SpawnCommandInNewTab({ args = { "ssh", "nix-server" } }), pane)
-			end
-		end),
-	},
+	-- nix-server（N は NixOS）。⌘⌥T の mini と同じく、今の窓に新しいタブで開く。
+	-- ssh コマンドで開くのは、SSH ドメインが WezTerm の起動時にしか作られず、設定を足しただけでは
+	-- 使えないため（~/.ssh/config の Host nix-server をそのまま使う）。
+	{ key = "n", mods = "SUPER|ALT", action = act.SpawnCommandInNewTab({ domain = { DomainName = "local" }, args = { "/usr/bin/ssh", "nix-server" } }) },
 	-- 今のタブの名前を変える（空のまま Enter で自動の名前に戻る）
 	{
 		key = ",",

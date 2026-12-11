@@ -352,4 +352,4 @@ python3 ~/.config/dotfiles/scripts/setup_machine.py prepare-apps --check-only --
 
 確認: `ssh macbook-raw hostname`。
 
-同じファイルに、教室の NixOS へ人が入るための `nix-server` も置く（`ssh nix-server`。BatchMode・接続の使い回しは付けない）。WezTerm では ⌘⌥N で nix-server のタブを開ける（WezTerm は `~/` で始まる Include を読まないので、ドメインは wezterm.lua に書く）。
+同じファイルに、教室の NixOS へ人が入るための `nix-server` も置く（`ssh nix-server`。BatchMode・接続の使い回しは付けない）。WezTerm では ⌘⌥N で、今の窓に `ssh nix-server` のタブを開ける（⌘⌥T の mini と同じ開き方）。
