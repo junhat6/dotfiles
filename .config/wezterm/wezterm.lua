@@ -188,7 +188,19 @@ config.keys = {
 	-- タブ
 	{ key = "t", mods = "SUPER", action = act.SpawnTab({ DomainName = "local" }) }, -- Air（Mini のタブにいても Air を開く）
 	{ key = "t", mods = "SUPER|ALT", action = act.SpawnTab({ DomainName = MINI_DOMAIN }) }, -- Mac mini
-	{ key = "n", mods = "SUPER|ALT", action = act.SpawnTab({ DomainName = NIX_DOMAIN }) }, -- nix-server（N は NixOS）
+	-- nix-server（N は NixOS）。ドメインは WezTerm の起動時にしか作られないので、設定を足す前から
+	-- 開いている WezTerm では、同じタブを ssh コマンドで開く（次に起動し直すとドメインに切り替わる）。
+	{
+		key = "n",
+		mods = "SUPER|ALT",
+		action = wezterm.action_callback(function(window, pane)
+			if wezterm.mux.get_domain(NIX_DOMAIN) then
+				window:perform_action(act.SpawnTab({ DomainName = NIX_DOMAIN }), pane)
+			else
+				window:perform_action(act.SpawnCommandInNewTab({ args = { "ssh", "nix-server" } }), pane)
+			end
+		end),
+	},
 	-- 今のタブの名前を変える（空のまま Enter で自動の名前に戻る）
 	{
 		key = ",",
