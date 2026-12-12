@@ -148,6 +148,32 @@ assert(relay:handle({mods = "alt", key = "g"}) == "passthrough", "removed apps m
 assert(relay:handle({mods = "alt", key = "t"}) == "handled" and launched[2] == "WezTerm")
 ''')
 
+    def test_added_default_replaces_only_the_old_voice_app(self):
+        self.run_lua('''
+local settings = {}
+hs = {
+ settings = {get = function(key) return settings[key] end, set = function(key, v) settings[key] = v; return true end},
+ alert = {show = function() end},
+ menubar = {new = function() return {} end},
+}
+local function migrate(v)
+ settings = {appShortcutBindingsV1 = {v = v}}
+ local manager = require("modules.app_shortcuts").new({})
+ manager.resolveInstalledBundleID = function() return nil end
+ manager:applyAddedDefaultsOnce()
+ return manager, settings.appShortcutBindingsV1.v
+end
+local _, byName = migrate({name = "Amical"})
+assert(byName.name == "Typeless" and byName.bundleID == "now.typeless.desktop", "Amical by name moves to Typeless")
+local _, byBundle = migrate({name = "Amical 2", bundleID = "ai.amical.desktop"})
+assert(byBundle.name == "Typeless", "Amical by bundle ID moves to Typeless")
+local manager, other = migrate({name = "Superwhisper", bundleID = "com.example.voice"})
+assert(other.name == "Superwhisper", "a user-chosen app keeps Alt + V")
+settings.appShortcutBindingsV1.v = {name = "Amical"}
+manager:applyAddedDefaultsOnce()
+assert(settings.appShortcutBindingsV1.v.name == "Amical", "the replacement runs only once")
+''')
+
     SECURE_INPUT_HOST = '''
 local enabled, now, alerts, statuses = false, 0, {}, {}
 local finished, taskArgs

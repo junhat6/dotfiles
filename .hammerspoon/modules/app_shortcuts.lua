@@ -13,7 +13,7 @@ local DEFAULT_BINDINGS = {
 	{ key = "a", name = "Codex" },
 	{ key = "z", name = "zoom.us" },
 	{ key = "u", name = "Orca" },
-	{ key = "v", name = "Amical" },
+	{ key = "v", name = "Typeless", bundleID = "now.typeless.desktop" },
 	{ key = "m", name = "Muse", bundleID = "com.meta.endo" },
 	{ key = "e", name = "Karabiner-Elements" },
 	{ key = "n", name = "Tailscale" },
@@ -36,6 +36,14 @@ local ADDED_DEFAULTS = {
 		name = "System Settings",
 		bundleID = "com.apple.systempreferences",
 		movedFrom = "y",
+	},
+	-- replaces: 音声入力を Amical から Typeless に替えた。Alt + V が Amical のままの端末だけ Typeless にする。
+	{
+		id = "2026-12-12-typeless",
+		key = "v",
+		name = "Typeless",
+		bundleID = "now.typeless.desktop",
+		replaces = { name = "Amical", bundleID = "ai.amical.desktop" },
 	},
 }
 
@@ -733,6 +741,11 @@ function AppShortcuts:applyAddedDefaultsOnce()
 				bindingsChanged = true
 			end
 			local current = bindings[key]
+			local replaced = addition.replaces
+			if current and replaced and (current.name == replaced.name or current.bundleID == replaced.bundleID) then
+				bindings[key] = nil
+				current = nil
+			end
 			if self:isReserved(key) then
 				print("Alt + " .. key:upper() .. " は予約キーのため " .. addition.name .. " を追加しませんでした")
 			elseif current == nil then

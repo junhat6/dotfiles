@@ -53,7 +53,7 @@ cask "1password-cli"
 # Meeting notes app
 cask "granola"
 # AI dictation app
-cask "amical"
+cask "typeless"
 # Keyboard-driven screen annotation tool
 cask "annotate"
 # Utility that prevents the system from going to sleep

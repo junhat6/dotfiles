@@ -7,7 +7,7 @@ import unittest
 SCRIPT = Path(__file__).resolve().parents[1] / 'scripts/homebrew-update.sh'
 
 class HomebrewUpdateTest(unittest.TestCase):
-    def run_update(self, failure='', outdated='amical\nstablyai/orca/orca', orca_running=False, mise_hangs=False):
+    def run_update(self, failure='', outdated='typeless\nstablyai/orca/orca', orca_running=False, mise_hangs=False):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             brew = root / 'brew'
@@ -34,7 +34,7 @@ class HomebrewUpdateTest(unittest.TestCase):
     def test_normal(self):
         code, calls = self.run_update()
         self.assertEqual(code, 0)
-        self.assertEqual(calls, ['update', 'upgrade --formula', 'outdated --cask --greedy --quiet', 'upgrade --cask --greedy --no-quit amical stablyai/orca/orca', 'mise upgrade --global --yes --no-prune'])
+        self.assertEqual(calls, ['update', 'upgrade --formula', 'outdated --cask --greedy --quiet', 'upgrade --cask --greedy --no-quit typeless stablyai/orca/orca', 'mise upgrade --global --yes --no-prune'])
 
     def test_update_failure_stops_upgrades(self):
         code, calls = self.run_update('update')
@@ -44,11 +44,11 @@ class HomebrewUpdateTest(unittest.TestCase):
     def test_formula_failure_still_checks_apps_and_reports_failure(self):
         code, calls = self.run_update('upgrade --formula')
         self.assertNotEqual(code, 0)
-        self.assertIn('upgrade --cask --greedy --no-quit amical stablyai/orca/orca', calls)
+        self.assertIn('upgrade --cask --greedy --no-quit typeless stablyai/orca/orca', calls)
         self.assertEqual(calls[-1], 'mise upgrade --global --yes --no-prune')
 
     def test_app_failure_still_updates_mise(self):
-        code, calls = self.run_update('upgrade --cask --greedy --no-quit amical stablyai/orca/orca')
+        code, calls = self.run_update('upgrade --cask --greedy --no-quit typeless stablyai/orca/orca')
         self.assertNotEqual(code, 0)
         self.assertEqual(calls[-1], 'mise upgrade --global --yes --no-prune')
 
@@ -59,7 +59,7 @@ class HomebrewUpdateTest(unittest.TestCase):
     def test_running_orca_is_not_replaced(self):
         code, calls = self.run_update(orca_running=True)
         self.assertEqual(code, 0)
-        self.assertIn('upgrade --cask --greedy --no-quit amical', calls)
+        self.assertIn('upgrade --cask --greedy --no-quit typeless', calls)
         self.assertFalse(any('orca' in c for c in calls if c.startswith('upgrade --cask')))
 
     def test_only_running_orca_outdated_skips_cask_upgrade(self):
