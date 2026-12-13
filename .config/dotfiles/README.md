@@ -218,7 +218,7 @@ Alt（Option）+ H/J/K/L はそれぞれ ←/↓/↑/→。Tabを押しながら
 
 ### Vim以外の文字編集
 
-Tab併用と左右OptionはOption、Caps Lock併用と左ControlはControlです。右ShiftはDelete専用です。Returnは元のキーを使い、右上のDeleteは無効です。日本語入力への切り替えは右Command、英数への切り替えは左Commandの単押しで行います。
+Tab併用と左右OptionはOption、Caps Lock併用と左ControlはControlです。右ShiftはDelete専用です。Returnは元のキーを使い、右上のDeleteは無効です。日本語入力への切り替えは右Command、英数への切り替えは左Commandの単押しで行います。日本語入力は azooKey です。Brewfile で入れた後、ログアウトしてログインし直し、システム設定 → キーボード → 入力ソースの「＋」→ 日本語 → azooKey を足して、元の日本語入力を外します。
 
 | 操作 | この配列で押すキー | 補足 |
 | --- | --- | --- |
