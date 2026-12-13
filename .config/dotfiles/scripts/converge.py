@@ -8,6 +8,7 @@
    update, a hung or failing maintenance run) and post it to Discord, at most once a day per
    item, plus one "resolved" message when it clears.
 """
+from datetime import datetime
 import fcntl
 import hashlib
 import json
@@ -166,7 +167,7 @@ def homebrew_issues(issues, log=HOMEBREW_LOG, now=None):
     finished = any('Homebrew maintenance exit=' in line for line in run)
     if not finished and started:
         try:
-            age = now - time.mktime(time.strptime(started.group(1), '%Y-%m-%dT%H:%M:%S%z'))
+            age = now - datetime.strptime(started.group(1), '%Y-%m-%dT%H:%M:%S%z').timestamp()
         except ValueError:
             age = 0
         if age > 6 * 3600:
