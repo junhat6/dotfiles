@@ -31,6 +31,7 @@ ruby = "latest"
 pnpm = "11.28.9"
 "aqua:google-antigravity/antigravity-cli" = "latest"
 bun = "latest"
+"github:vercel-labs/agent-desktop" = { version = "1.4.0", asset_pattern = "agent-desktop-v*-aarch64-apple-darwin.tar.gz" }
 
 [settings]
 legacy_version_file = true

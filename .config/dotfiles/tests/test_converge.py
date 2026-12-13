@@ -76,8 +76,14 @@ class HomebrewLogTest(unittest.TestCase):
     def test_unfinished_run_is_hung_after_six_hours(self):
         text = '[2026-11-13T04:00:02+0900] Homebrew maintenance started\nmise installing\n'
         started = 1794510002  # 2026-11-13T04:00:02+0900
-        self.assertEqual(self.issues(text, started + 3600), {})
-        self.assertIn('32 時間', self.issues(text, started + 32 * 3600)['homebrew:hung'])
+        with mock.patch.object(converge, 'homebrew_running', return_value=True):
+            self.assertEqual(self.issues(text, started + 3600), {})
+            self.assertIn('32 時間', self.issues(text, started + 32 * 3600)['homebrew:hung'])
+
+    def test_unfinished_run_without_process_is_not_hung(self):
+        text = '[2026-11-13T04:00:02+0900] Homebrew maintenance started\nSIGTERM\n'
+        with mock.patch.object(converge, 'homebrew_running', return_value=False):
+            self.assertEqual(self.issues(text, 1794510002 + 32 * 3600), {})
 
     def test_timeout_is_reported(self):
         found = self.issues('[2026-11-14T04:00:05+0900] Homebrew maintenance started\n'

@@ -153,6 +153,12 @@ def update_issues(issues, last=None, now=None):
         issues['dotfiles:blocked'] = 'dotfiles の自動取り込みが保留中です: ' + data.get('message', '')
 
 
+def homebrew_running():
+    # A run killed by a reboot or logout leaves no exit line; only a live script is "hung".
+    return subprocess.run(['pgrep', '-f', 'scripts/homebrew-update.sh'],
+                          capture_output=True).returncode == 0
+
+
 def homebrew_issues(issues, log=HOMEBREW_LOG, now=None):
     if not log.exists():
         return
@@ -170,7 +176,7 @@ def homebrew_issues(issues, log=HOMEBREW_LOG, now=None):
             age = now - datetime.strptime(started.group(1), '%Y-%m-%dT%H:%M:%S%z').timestamp()
         except ValueError:
             age = 0
-        if age > 6 * 3600:
+        if age > 6 * 3600 and homebrew_running():
             issues['homebrew:hung'] = (f'Homebrew の定期更新が {int(age // 3600)} 時間終わっていません'
                                        '（止まった処理がないか確認してください）')
         return
