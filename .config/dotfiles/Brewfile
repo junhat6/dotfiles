@@ -56,6 +56,8 @@ cask "granola"
 cask "typeless"
 # Keyboard-driven screen annotation tool
 cask "annotate"
+# Japanese input method (replaces the macOS Japanese input; see SETUP-AGENT.md)
+cask "azookey"
 # Utility that prevents the system from going to sleep
 cask "caffeine"
 # Closed-lid keep-awake mode used by Hammerspoon Alt + Ctrl + S
