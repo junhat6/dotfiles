@@ -63,7 +63,7 @@ assert(alerts[#alerts]:find("失敗", 1, true), "save failures must be visible")
         helper = self.source[self.source.index('local function confirmOverwrite('):
                              self.source.index('local function saveDynamicSlot(')]
         callbacks = self.source[self.source.index('local markedWindowID = nil'):
-                                self.source.index('local clipboardHistory = {}')]
+                                self.source.index('local HoldToQuit = require("modules.hold_to_quit")')]
         self.run_lua(self.host + helper + '''
 local actions, focused, windows, nextID = {}, nil, {}, 1
 local function newWindow()

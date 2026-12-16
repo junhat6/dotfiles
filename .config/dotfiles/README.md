@@ -241,7 +241,7 @@ WezTermではOption + ← / →をMeta-b/fとしてシェルへ送り、zshの�
 
 Emacs標準の単語移動は `M-b`（単語左）と `M-f`（単語右）です。`M-` はMeta修飾キーで、一般的にはAlt/Option、またはEscを押して離してから文字キーを押します。ブラウザの文章入力欄ではEmacsの全キーが共通ではなく、Mac標準のOption + ← / →や、この配列のTab + Caps + H/Lを使います。HammerspoonのOption + B/Fはアプリ起動用なので、EmacsのMeta-b/fを使いたい場合はそちらの割り当ても確認してください。
 
-アプリ起動と登録済みURLの番号キーはAlt、検索や一覧などの操作はAlt + Shiftに揃えます。クリップボード履歴はCommand + Shift + Vです。
+アプリ起動と登録済みURLの番号キーはAlt、検索や一覧などの操作はAlt + Shiftに揃えます。
 
 | キー | 操作 |
 | --- | --- |
@@ -250,7 +250,6 @@ Emacs標準の単語移動は `M-b`（単語左）と `M-f`（単語右）です
 | Alt + Shift + P | 統合パレット |
 | Alt + Shift + W | ウィンドウ検索 |
 | Alt + Shift + G | GitHubリポジトリ検索 |
-| Command + Shift + V | クリップボード履歴 |
 | Alt + Shift + , / . | ウィンドウを記憶 / 記憶したウィンドウへ戻る |
 
 Alt + H/J/K/L はアプリ起動に登録できません。保存済みの割り当てにこれらのキーがあれば、設定の再読み込み時に削除します。
