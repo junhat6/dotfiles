@@ -562,6 +562,17 @@ bindWithHelp({ "alt" }, "R", "nix-server", "画面共有を開く（開いてい
 end, { searchTerms = { "画面共有", "リモートデスクトップ", "RDP", "FreeRDP", "教室", "Fedora", "NixOS" } })
 
 -- =============================================================================
+-- Mac mini の画面共有とターミナル (alt + I)
+-- =============================================================================
+-- I は mIni（M は Muse）。ssh だけなら WezTerm の ⌘⌥T。
+local MacMini = require("modules.mac_mini")
+local macMini = MacMini.new()
+
+bindWithHelp({ "alt" }, "I", "Mac mini", "画面共有でつなぎ、ターミナルを前に出す", function()
+	macMini:open()
+end, { searchTerms = { "画面共有", "mini", "ミニ", "リモート", "ターミナル" } })
+
+-- =============================================================================
 -- URLランチャー (alt + 数字, alt + shift + L)
 -- =============================================================================
 local chromeBundleID = "com.google.Chrome"
@@ -1160,6 +1171,7 @@ local appShortcutManager = AppShortcuts.new({
 		k = "矢印キー（↑）",
 		l = "矢印キー（→）",
 		r = "nix-server の画面共有",
+		i = "Mac mini の画面共有",
 	},
 	showHelp = showHotkeyHelp,
 	optionRelay = optionRelay,
