@@ -399,7 +399,7 @@ end
 local function waitForMoveHotkeyRelease(action, attempts)
 	attempts = attempts or 0
 	local modifiers = hs.eventtap.checkKeyboardModifiers()
-	if not modifiers.ctrl and not modifiers.shift then
+	if not modifiers.ctrl and not modifiers.shift and not modifiers.alt then
 		action()
 		return
 	end
@@ -416,7 +416,7 @@ end
 
 -- macOS 15ではmoveWindowToSpaceが成功を返しても移動しないため、
 -- タイトルバーを掴んだままmacOS標準のデスクトップ切替を送って移動する。
-local function dragWindowToDesktop(win, targetDesktopNumber, targetSpaceID)
+local function dragWindowToDesktop(win, targetDesktopNumber, targetSpaceID, quiet)
 	local targetShortcutKey = desktopShortcutKey(targetDesktopNumber)
 	local targetShortcut = hs.hotkey.systemAssigned({ "ctrl" }, targetShortcutKey)
 	if not targetShortcut or not targetShortcut.enabled then
@@ -454,7 +454,9 @@ local function dragWindowToDesktop(win, targetDesktopNumber, targetSpaceID)
 
 				windowSpaceMoveInProgress = false
 				if moved then
-					hs.alert.show("デスクトップ" .. targetDesktopNumber .. "へ移動しました")
+					if not quiet then
+						hs.alert.show("デスクトップ" .. targetDesktopNumber .. "へ移動しました")
+					end
 				else
 					hs.alert.show("デスクトップ" .. targetDesktopNumber .. "へ移動できませんでした")
 				end
@@ -463,13 +465,13 @@ local function dragWindowToDesktop(win, targetDesktopNumber, targetSpaceID)
 	end)
 end
 
-local function moveFocusedWindowToDesktop(desktopNumber)
+-- quiet なら、移動できたときと、もう移動先にあるときは何も出さない。
+local function moveWindowToDesktop(win, desktopNumber, quiet)
 	if windowSpaceMoveInProgress then
 		hs.alert.show("別のウィンドウを移動中です")
 		return
 	end
 
-	local win = hs.window.focusedWindow()
 	if not win then
 		hs.alert.show("移動するウィンドウがありません")
 		return
@@ -499,13 +501,15 @@ local function moveFocusedWindowToDesktop(desktopNumber)
 		return
 	end
 	if sourceDesktopNumber == desktopNumber then
-		hs.alert.show("すでにデスクトップ" .. desktopNumber .. "にあります")
+		if not quiet then
+			hs.alert.show("すでにデスクトップ" .. desktopNumber .. "にあります")
+		end
 		return
 	end
 
 	windowSpaceMoveInProgress = true
 	waitForMoveHotkeyRelease(function()
-		dragWindowToDesktop(win, desktopNumber, targetSpaceID)
+		dragWindowToDesktop(win, desktopNumber, targetSpaceID, quiet)
 	end)
 end
 
@@ -518,7 +522,7 @@ for desktopNumber = 1, 9 do
 		"ウィンドウ",
 		"デスクトップ" .. targetDesktopNumber .. "へ移動",
 		function()
-			moveFocusedWindowToDesktop(targetDesktopNumber)
+			moveWindowToDesktop(hs.window.focusedWindow(), targetDesktopNumber)
 		end,
 		{ searchTerms = { "Mission Control", "Space", "デスクトップ移動" } }
 	)
@@ -566,9 +570,13 @@ end, { searchTerms = { "画面共有", "リモートデスクトップ", "RDP", 
 -- =============================================================================
 -- I は mIni（M は Muse）。ssh だけなら WezTerm の ⌘⌥T。
 local MacMini = require("modules.mac_mini")
-local macMini = MacMini.new()
+local macMini = MacMini.new({
+	place = function(win)
+		moveWindowToDesktop(win, 2, true)
+	end,
+})
 
-bindWithHelp({ "alt" }, "I", "Mac mini", "画面共有でつなぎ、ターミナルを前に出す", function()
+bindWithHelp({ "alt" }, "I", "Mac mini", "デスクトップ2に画面共有を開き、ターミナルを前に出す", function()
 	macMini:open()
 end, { searchTerms = { "画面共有", "mini", "ミニ", "リモート", "ターミナル" } })
 

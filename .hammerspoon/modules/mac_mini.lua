@@ -3,7 +3,7 @@
 -- 接続先のアドレスはここに書かず、~/.ssh/config の Host mac-mini から読む。
 -- パスワードは「画面共有」アプリが覚えているので打たない。
 -- （保存した接続 .vncloc は macOS に守られていて、Hammerspoon からは読めない。）
--- すでにつながっていれば、新しく開かずにその窓を前に出す。
+-- すでにつながっていれば、新しく開かずにその窓を前に出す。窓の置き場所（デスクトップ2）は init.lua が決める。
 -- ssh だけでよいときは WezTerm の ⌘⌥T（.config/wezterm/wezterm.lua）。
 local MacMini = {}
 MacMini.__index = MacMini
@@ -15,7 +15,9 @@ function MacMini.new(options)
 	local self = setmetatable({}, MacMini)
 	options = options or {}
 	self.alert = options.alert or hs.alert.show
+	self.place = options.place
 	self.terminalTask = nil
+	self.placeTimer = nil
 	return self
 end
 
@@ -28,7 +30,8 @@ function MacMini:screenURL()
 	if not host or host == "mac-mini" or not user then
 		return nil
 	end
-	return "vnc://" .. user .. "@" .. host
+	-- 後ろの指定は「標準」の画面共有。付けないと、つなぐたびに「画面共有タイプを選択」が出る。
+	return "vnc://" .. user .. "@" .. host .. "?quality=adaptive&numVirtualDisplays=0"
 end
 
 function MacMini:connectedWindow()
@@ -39,6 +42,37 @@ function MacMini:connectedWindow()
 		end
 	end
 	return nil
+end
+
+-- 窓が前に出て、大きさと位置が落ち着いてから置き場所へ動かす。
+-- 別のデスクトップにある窓は、そこへ切り替わるまで一覧に出ないので、出てくるまで待つ。
+function MacMini:placeWhenReady()
+	if not self.place then
+		return
+	end
+	if self.placeTimer then
+		self.placeTimer:stop()
+	end
+	local lastFrame, stableCount, attempts = nil, 0, 0
+	self.placeTimer = hs.timer.doEvery(0.15, function()
+		attempts = attempts + 1
+		local window = self:connectedWindow()
+		local focused = hs.window.focusedWindow()
+		if window and focused and focused:id() == window:id() then
+			local frame = window:frame()
+			stableCount = lastFrame and frame:equals(lastFrame) and stableCount + 1 or 0
+			lastFrame = frame
+		else
+			lastFrame, stableCount = nil, 0
+		end
+		if stableCount >= 3 or attempts >= 100 then
+			self.placeTimer:stop()
+			self.placeTimer = nil
+			if stableCount >= 3 then
+				self.place(window)
+			end
+		end
+	end)
 end
 
 function MacMini:showTerminal()
@@ -75,6 +109,7 @@ function MacMini:open()
 		end
 		hs.task.new("/usr/bin/open", nil, { url }):start()
 	end
+	self:placeWhenReady()
 	self:showTerminal()
 end
 
